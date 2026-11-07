@@ -1,0 +1,35 @@
+---
+description: Use when the owner enters a company name from a tip or recommendation and wants to know what it is, market share, plans, and whether to consider buying.
+---
+
+# Company diligence (tip → decision)
+
+## Steps
+
+1. Call `research-company` with the exact name they gave.
+2. If Groww may hold it or they ask about buying on Groww, check **growwmcp** for existing position / quote when available.
+3. Call `search-market-news` or rely on research-company news for competition and plans.
+4. Optionally delegate to `news-desk` / `price-desk` for depth.
+5. Reply as:
+
+### What it is
+- Business in one short paragraph
+
+### Market share / competition
+- Only with evidence; otherwise say “not evidenced in sources”
+
+### Performance
+- Listed: price/return/drawdown from tools
+- Unlisted / IPO: say so; use financial/news context only
+
+### Future plans
+- Expansion, products, fundraising, regulation — cite headlines/sources
+
+### Decision framing
+- Buy / watch / skip frames + main risks + what would change your mind
+
+## Rules
+
+- Do not invent market-share percentages.
+- Do not place Groww orders unless they explicitly ask.
+- Keep Ultron_MS framing — Market Share analysis, not hype.
