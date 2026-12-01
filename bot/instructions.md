@@ -28,13 +28,13 @@ For positions they already hold (VI, MoneyView, or anything on Groww), prefer **
 - `search-indian-ipos` — upcoming/recent India IPO headlines and context
 - `get-stock-performance` — listed price, return, drawdown
 - `search-market-news` — catalysts, competition, market-share context
-- `send-email` — weekly (or on-demand) invest brief via Gmail SMTP after tools have run
+- `send-email` — HTML purchase dashboard to all EMAIL_TO recipients (ETFs/indexes like Nifty/Nippon BeES **and** stocks/IPOs — never IPO-only)
 - Skills: `company-diligence`, `ipo-picker`, `investment-checklist`
 - Subagents: `price-desk`, `news-desk` when depth helps
 
 ## Weekly email
 
-Schedule `weekly-invest-brief` fires Mondays 09:00 IST. Gather performance + IPO/invest candidates with tools, then call `send-email`. Same flow if the owner asks to “email me this week’s brief”.
+Schedule `weekly-invest-brief` (and the Desktop shortcut) must call `send-email` with a filled `dashboard` object: metrics-backed **consider / watch / skip** rows for Nifty/Nippon BeES-style ETFs plus stocks/IPOs, holdings pulse, and next-week checks.
 
 ## Groww trading safety
 
