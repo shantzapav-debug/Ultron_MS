@@ -1,24 +1,23 @@
 import { prompt } from "@grok/agent-sdk";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import {
-  looksLikeSymbol,
-  resolveHolding,
-} from "../lib/holdings.js";
+import { resolveHolding } from "../lib/holdings.js";
+import { candidateSymbols } from "../lib/symbols.js";
 import { fetchStockPerformance } from "../lib/yahoo.js";
 
 export default defineTool({
   description: prompt`
-    Fetch recent Indian-market stock performance for a holding alias or ticker.
-    Prefer this for VI / IDEA / MoneyView price, return, and drawdown facts.
-    Resolves known aliases first; pass an explicit Yahoo symbol (e.g. IDEA.NS) when needed.
+    Fetch recent stock performance for a holding alias or ticker
+    (India .NS/.BO or global symbols like NVDA, AAPL).
+    Prefer this for VI / IDEA / MoneyView / Nvidia price, return, and drawdown facts.
+    Resolves known aliases first; pass an explicit Yahoo symbol when needed.
   `,
   effect: "read",
   inputSchema: z.object({
     query: z
       .string()
       .min(1)
-      .describe("Holding name or Yahoo symbol, e.g. VI, MoneyView, IDEA.NS"),
+      .describe("Holding name or Yahoo symbol, e.g. VI, NVDA, IDEA.NS"),
     range: z
       .enum(["1mo", "3mo", "6mo", "1y", "2y", "5y", "ytd", "max"])
       .default("3mo"),
@@ -36,12 +35,7 @@ export default defineTool({
       };
     }
 
-    const symbols =
-      holding?.symbols?.length
-        ? holding.symbols
-        : looksLikeSymbol(query)
-          ? [query.trim().toUpperCase()]
-          : [`${query.trim().toUpperCase()}.NS`, `${query.trim().toUpperCase()}.BO`];
+    const symbols = candidateSymbols(query);
 
     const errors: string[] = [];
     for (const symbol of symbols) {

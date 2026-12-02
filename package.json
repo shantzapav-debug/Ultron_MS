@@ -2,7 +2,7 @@
   "name": "Ultron_MS",
   "private": true,
   "type": "module",
-  "description": "Ultron_MS — Market Share analysis for Indian stocks, IPOs, and Groww holdings",
+  "description": "Ultron_MS — Market Share analysis for Indian & global stocks, F&O, IPOs, and Groww holdings",
   "scripts": {
     "check": "tsc --noEmit",
     "dev": "agent-sdk dev"

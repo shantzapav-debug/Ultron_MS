@@ -1,5 +1,5 @@
 ---
-description: Use when the owner enters a company name from a tip or recommendation and wants to know what it is, market share, plans, and whether to consider buying.
+description: Use when the owner enters a company name (India or global, e.g. Nvidia) from a tip or recommendation and wants market share, plans, and whether to consider buying.
 ---
 
 # Company diligence (tip → decision)

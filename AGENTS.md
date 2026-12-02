@@ -1,6 +1,7 @@
 # Ultron_MS
 
 Agent SDK project (`@grok/agent-sdk`). Display name: **Ultron_MS** (Market Share analysis).
+Coverage: Indian & global equities, multi-IPO ranking, Groww holdings, weekday F&O morning email (`fno-morning-brief`, cron `55 3 * * 1-5` UTC ≈ 09:25 IST).
 Served prompt: `bot/instructions.md`.
 
 ## Loop

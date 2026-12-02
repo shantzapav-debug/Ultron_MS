@@ -6,7 +6,7 @@ import { fetchGoogleNewsRss } from "../lib/yahoo.js";
 export default defineTool({
   description: prompt`
     Search recent headlines for Indian IPOs (upcoming, open, or newly listed).
-    Use when the owner asks for IPO recommendations or an IPO landscape scan.
+    Use when the owner asks for IPO recommendations, multi-IPO ranking, or an IPO landscape scan.
     Does not invent GMP, subscription, or allotment figures — only returns news items found.
   `,
   effect: "read",
@@ -14,7 +14,9 @@ export default defineTool({
     focus: z
       .string()
       .optional()
-      .describe("Optional sector or company focus, e.g. fintech, defence"),
+      .describe(
+        "Optional sector, company, or comma-separated IPO names to focus on",
+      ),
     limit: z.number().int().min(1).max(20).default(12),
   }),
   async execute({ focus, limit }) {

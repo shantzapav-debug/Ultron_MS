@@ -1,5 +1,5 @@
 ---
-description: Use when the owner asks Ultron_MS to recommend or shortlist Indian IPOs based on performance, market position, and company plans.
+description: Use when the owner asks Ultron_MS to recommend or shortlist Indian IPOs (including multiple names in one ask) based on performance, market position, and company plans.
 ---
 
 # IPO picker
