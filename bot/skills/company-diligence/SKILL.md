@@ -1,5 +1,5 @@
 ---
-description: Use when the owner enters a company name (India or global, e.g. Nvidia) from a tip or recommendation and wants market share, plans, and whether to consider buying.
+description: Use when the owner enters a company name (India or global, e.g. Nvidia) from a tip or recommendation and wants market share, plans, dependency map, and whether to consider buying. Pair with ultron-decision-pack for decision-grade asks.
 ---
 
 # Company diligence (tip → decision)

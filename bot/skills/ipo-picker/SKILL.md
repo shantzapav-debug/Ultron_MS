@@ -7,19 +7,26 @@ description: Use when the owner asks Ultron_MS to recommend or shortlist Indian 
 ## Steps
 
 1. Call `search-indian-ipos` (add a sector focus if they named one).
-2. For each serious candidate name you can extract, call `research-company`.
-3. Optionally use **growwmcp** if it exposes IPO/order books — never invent book data.
-4. Rank 2–5 names with:
+2. For each serious candidate, call `research-company` **and** analyse any **key customer / parent** (e.g. vendor IPO → customer stock).
+3. Call `market-decision-stats` with `ipo: { issuePrice, gmp, subscriptionTimes }` plus cross-market symbols (index, customer, USDINR/VIX).
+4. Optionally use **growwmcp** — never invent book data.
+5. Rank 2–5 names with a full decision pack (not GMP-only).
 
-### Shortlist
-For each: thesis in 2–3 lines, market-share/competitive angle, plans, key risks, confidence (high/med/low)
+### Shortlist (per name)
+- Thesis + customer/dependency map
+- Financials / valuation vs peers
+- Listing band (stat tool) + allotment odds note if book known
+- SWOT + bear/base/bull
+- Confidence (high/med/low) + falsifiers
+- Layman share blurb
 
 ### How to use this
-- What the owner should verify next (DRHP, peers, valuations)
-- GMP/subscription from headlines = soft signal only
+- Verify DRHP objects, concentration, cash conversion
+- GMP/subscription = soft signals only
 
 ## Rules
 
 - Prefer evidence over excitement.
+- Single-customer IPOs **must** include the customer analysis in the same reply.
 - If the news set is thin, say so and recommend watch — do not pad with fake peers.
 - No order placement unless explicitly requested.
