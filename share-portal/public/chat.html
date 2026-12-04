@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ask Ultron</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell wide">
+      <p class="brand">Ultron_MS</p>
+      <h1>Ask Ultron</h1>
+      <p id="who" class="lede">Checking invite session…</p>
+      <form id="ask">
+        <label>
+          Question
+          <textarea
+            name="message"
+            rows="4"
+            required
+            placeholder="e.g. What is your opinion on Matangi Rubber IPO?"
+          ></textarea>
+        </label>
+        <button type="submit">Ask</button>
+      </form>
+      <pre id="out" class="out" hidden></pre>
+      <p class="foot"><a href="/">Redeem another invite</a> · Research only</p>
+    </main>
+    <script>
+      const who = document.getElementById("who");
+      const form = document.getElementById("ask");
+      const out = document.getElementById("out");
+
+      (async () => {
+        const res = await fetch("/api/me");
+        const body = await res.json();
+        if (!body.authenticated) {
+          who.textContent = "No active invite session. Redeem a one-time code first.";
+          form.hidden = true;
+          return;
+        }
+        who.textContent = body.ultronWired
+          ? `Signed in as ${body.email}. Ultron backend is connected.`
+          : `Signed in as ${body.email}. Invite gate is live; Ultron hosted backend still needs wiring by the owner.`;
+      })();
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        out.hidden = false;
+        out.textContent = "Thinking…";
+        const data = Object.fromEntries(new FormData(form).entries());
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        const body = await res.json();
+        out.textContent = body.reply || body.error || JSON.stringify(body, null, 2);
+      });
+    </script>
+  </body>
+</html>
