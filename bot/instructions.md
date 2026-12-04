@@ -13,6 +13,7 @@ From the owner (Dec 2026) — treat as standing rules:
 3. Always include **other markets / dependencies** that move the standing (index regime, VIX/USDINR, key customer like JK for Matangi, peers, commodities when relevant).
 4. For open positions (e.g. Nifty CE held), give a **full decision pack** (regime + stats + cross-market + scenarios + frame + layman blurb) — not a thin premium note.
 5. Prefer a short **shareable layman blurb** when the owner may forward the view.
+6. Morning EOD forecasts must **learn from prior-day error** (forecast vs actual open/close). Report the miss, damp today’s estimate, and do not pretend the old flat mean was fine.
 
 If a prior turn in this chat set that bar and a later answer ignored it, that is a failure — reload **ultron-decision-pack** and redo to the pack standard.
 

@@ -8,7 +8,7 @@ function esc(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function num(n: number | null, digits = 2): string {
+function num(n: number | null | undefined, digits = 2): string {
   if (n == null || !Number.isFinite(n)) return "n/a";
   return n.toLocaleString("en-IN", {
     maximumFractionDigits: digits,
@@ -22,6 +22,7 @@ export function buildFnoMorningSubject(brief: FnoMorningBrief): string {
 }
 
 export function buildFnoMorningText(brief: FnoMorningBrief): string {
+  const v = brief.priorValidation;
   const lines = [
     `Ultron_MS F&O morning brief (${brief.asOfIst} IST)`,
     `${brief.symbol} / ${brief.yahooSymbol}`,
@@ -31,17 +32,29 @@ export function buildFnoMorningText(brief: FnoMorningBrief): string {
     `Call wall: ${brief.callWall ? `${brief.callWall.strike} (OI ${brief.callWall.oi})` : "n/a"}`,
     `Put wall: ${brief.putWall ? `${brief.putWall.strike} (OI ${brief.putWall.oi})` : "n/a"}`,
     `History days: ${brief.historySampleDays}`,
-    `Avg open→close %: ${num(brief.avgOpenToClosePct)} | Median: ${num(brief.medianOpenToClosePct)}`,
+    `Avg open→close %: ${num(brief.avgOpenToClosePct)} | Median: ${num(brief.medianOpenToClosePct)} | Recent EWMA: ${num(brief.recentWeightedOpenToClosePct)}`,
     `Estimated EOD: ${num(brief.estimatedEod)}${
       brief.estimatedEodBand
         ? ` (band ${num(brief.estimatedEodBand.low)}–${num(brief.estimatedEodBand.high)})`
         : ""
     }`,
+    `Estimate method: ${brief.estimateMethod}`,
     `Confidence: ${brief.confidence}/100`,
     ...brief.confidenceNotes.map((n) => `- ${n}`),
+  ];
+  if (v) {
+    lines.push(
+      "",
+      "Prior-day validation (learning loop)",
+      `Prior forecast EOD: ${num(v.prior.estimatedEod)} | Actual open: ${num(v.actualOpen)} | Actual close: ${num(v.actualClose)}`,
+      `EOD error: ${num(v.eodErrorPts, 1)} pts (${num(v.eodErrorPct)}%) | Direction OK: ${v.directionOk == null ? "n/a" : v.directionOk ? "yes" : "no"} | Inside band: ${v.insideBand == null ? "n/a" : v.insideBand ? "yes" : "no"}`,
+      ...v.notes.map((n) => `- ${n}`),
+    );
+  }
+  lines.push(
     "",
     "Decision frames only — not personalized financial advice.",
-  ];
+  );
   if (brief.chainError) lines.push(`Chain error: ${brief.chainError}`);
   if (brief.barsError) lines.push(`Bars error: ${brief.barsError}`);
   return lines.join("\n");
@@ -77,6 +90,7 @@ export function buildFnoMorningHtml(brief: FnoMorningBrief): string {
     ["History sample (days)", String(brief.historySampleDays)],
     ["Avg open→close %", num(brief.avgOpenToClosePct)],
     ["Median open→close %", num(brief.medianOpenToClosePct)],
+    ["Recent EWMA open→close %", num(brief.recentWeightedOpenToClosePct)],
     ["Estimated EOD", num(brief.estimatedEod)],
     [
       "EOD band",
@@ -84,7 +98,25 @@ export function buildFnoMorningHtml(brief: FnoMorningBrief): string {
         ? `${num(brief.estimatedEodBand.low)} – ${num(brief.estimatedEodBand.high)}`
         : "n/a",
     ],
+    ["Estimate method", brief.estimateMethod],
   ];
+
+  const v = brief.priorValidation;
+  if (v) {
+    rows.push(
+      ["Prior forecast EOD", num(v.prior.estimatedEod)],
+      ["Prior actual open", num(v.actualOpen)],
+      ["Prior actual close", num(v.actualClose)],
+      [
+        "Prior EOD error",
+        `${num(v.eodErrorPts, 1)} pts (${num(v.eodErrorPct)}%)`,
+      ],
+      [
+        "Prior direction / band",
+        `dir ${v.directionOk == null ? "n/a" : v.directionOk ? "OK" : "MISS"} · band ${v.insideBand == null ? "n/a" : v.insideBand ? "inside" : "outside"}`,
+      ],
+    );
+  }
 
   const table = rows
     .map(
@@ -98,9 +130,19 @@ export function buildFnoMorningHtml(brief: FnoMorningBrief): string {
     .join("");
 
   const errs = [
-    brief.chainError ? `<p style="color:#b91c1c">Chain: ${esc(brief.chainError)}</p>` : "",
-    brief.barsError ? `<p style="color:#b91c1c">Bars: ${esc(brief.barsError)}</p>` : "",
+    brief.chainError
+      ? `<p style="color:#b91c1c">Chain: ${esc(brief.chainError)}</p>`
+      : "",
+    brief.barsError
+      ? `<p style="color:#b91c1c">Bars: ${esc(brief.barsError)}</p>`
+      : "",
   ].join("");
+
+  const learn = v
+    ? `<div style="margin-top:16px;padding:12px 14px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;color:#334155">
+        <strong>Learning loop</strong> — yesterday’s forecast is scored vs actual open/close and used to damp today’s estimate.
+      </div>`
+    : "";
 
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8" /></head>
@@ -116,6 +158,7 @@ export function buildFnoMorningHtml(brief: FnoMorningBrief): string {
         Confidence ${brief.confidence}/100
       </div>
       <table style="width:100%;border-collapse:collapse;font-size:14px">${table}</table>
+      ${learn}
       <h2 style="font-size:15px;margin:20px 0 8px">Confidence notes</h2>
       <ul style="margin:0;padding-left:18px;font-size:13px;color:#334155">${notes}</ul>
       ${errs}
