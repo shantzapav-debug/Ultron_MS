@@ -96,6 +96,90 @@ function adminFrom(req: Request, body: Record<string, unknown>): string {
   return typeof header === "string" ? header : "";
 }
 
+function ultronAuthHeaders(token: string): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    Authorization: `Bearer ${token}`,
+    "X-Agent-Alias-Token": token,
+  };
+}
+
+function extractAssistantText(events: unknown[]): string | null {
+  const chunks: string[] = [];
+  for (const raw of events) {
+    if (!raw || typeof raw !== "object") continue;
+    const ev = raw as Record<string, unknown>;
+    const type = typeof ev.type === "string" ? ev.type : "";
+    if (
+      type === "assistant" ||
+      type === "message.completed" ||
+      type === "turn.completed" ||
+      type === "agent.assistant"
+    ) {
+      const text =
+        (typeof ev.text === "string" && ev.text) ||
+        (typeof ev.message === "string" && ev.message) ||
+        (typeof (ev.data as { text?: string } | undefined)?.text === "string"
+          ? (ev.data as { text: string }).text
+          : null);
+      if (text?.trim()) chunks.push(text.trim());
+    }
+    if (type === "turn.completed" || type === "session.idle") {
+      break;
+    }
+  }
+  if (chunks.length) return chunks[chunks.length - 1] ?? null;
+  return null;
+}
+
+async function waitForUltronReply(
+  base: string,
+  token: string,
+  sessionId: string,
+  timeoutMs = 120_000,
+): Promise<string | null> {
+  const started = Date.now();
+  let startIndex = 0;
+  const collected: unknown[] = [];
+  while (Date.now() - started < timeoutMs) {
+    const res = await fetch(
+      `${base}/v1/session/${encodeURIComponent(sessionId)}/events?format=json&startIndex=${startIndex}`,
+      { headers: ultronAuthHeaders(token) },
+    );
+    if (!res.ok) {
+      await new Promise((r) => setTimeout(r, 1500));
+      continue;
+    }
+    const body = (await res.json()) as {
+      events?: unknown[];
+      nextIndex?: number;
+    };
+    const events = Array.isArray(body.events) ? body.events : [];
+    if (events.length) {
+      collected.push(...events);
+      startIndex =
+        typeof body.nextIndex === "number"
+          ? body.nextIndex
+          : startIndex + events.length;
+      const done = events.some((e) => {
+        const t =
+          e && typeof e === "object" && "type" in e
+            ? String((e as { type?: string }).type)
+            : "";
+        return (
+          t === "turn.completed" ||
+          t === "turn.failed" ||
+          t === "session.idle"
+        );
+      });
+      if (done) break;
+    } else {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  return extractAssistantText(collected);
+}
+
 async function askUltron(message: string, email: string) {
   const base = process.env.ULTRON_BASE_URL?.trim().replace(/\/$/, "") ?? "";
   const token = process.env.ULTRON_ALIAS_TOKEN?.trim() ?? "";
@@ -108,10 +192,7 @@ async function askUltron(message: string, email: string) {
   }
   const res = await fetch(`${base}/v1/session`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Agent-Alias-Token": token,
-    },
+    headers: ultronAuthHeaders(token),
     body: JSON.stringify({
       message,
       purpose: "chat",
@@ -131,12 +212,18 @@ async function askUltron(message: string, email: string) {
       reply?: string;
       finalText?: string;
     };
+    let reply =
+      parsed.reply ||
+      parsed.finalText ||
+      null;
+    if (!reply && parsed.sessionId) {
+      reply = await waitForUltronReply(base, token, parsed.sessionId);
+    }
     const out: { ok: boolean; reply: string; sessionId?: string } = {
       ok: true,
       reply:
-        parsed.reply ||
-        parsed.finalText ||
-        "Session started. Check back shortly for the full reply.",
+        reply ||
+        "Session started. Ultron is still thinking — refresh or ask again shortly.",
     };
     if (parsed.sessionId) out.sessionId = parsed.sessionId;
     return out;
