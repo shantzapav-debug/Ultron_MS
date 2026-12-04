@@ -31,4 +31,7 @@ Never answer with a single lens (only GMP, only SWOT, or only one ticker). Build
 - GMP and subscription = soft signals only; say so.  
 - Stats are sample-based; say sample size and method limits.  
 - Do not invent filings, OI, or premiums.  
-- If a single-customer / single-index dependency exists, analyse that dependency **in the same reply**.
+- If a single-customer / single-index dependency exists, analyse that dependency **in the same reply**.  
+- **Open F&O positions** count as decision asks — full pack required (regime + reach stats + cross-market + manage frame).  
+- **“Today’s analysis”** = full pack for the session’s open items (index + owner positions + pending IPOs), not a recycled one-liner.  
+- Explicitly reuse prior owner feedback in this chat (e.g. Matangi→JK, stats required); do not drop it the next day.
