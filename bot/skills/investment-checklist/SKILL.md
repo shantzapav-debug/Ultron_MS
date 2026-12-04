@@ -8,7 +8,7 @@ Load this when the owner asks how a position is behaving, whether to hold/trim/a
 
 ## Steps
 
-1. Prefer **growwmcp** for qty, avg price, and P&L.
+1. Prefer a connected broker MCP (**growwmcp** or other) for qty, avg price, and P&L. If none is connected: invite connect once, or use a user paste / named tickers + public charts/news. Do not block the checklist.
 2. Call `get-stock-performance` for listed names (default `3mo` unless asked).
 3. Call `search-market-news` for catalysts and market-share context.
 4. Delegate to `price-desk` / `news-desk` when depth helps.

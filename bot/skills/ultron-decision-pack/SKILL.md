@@ -24,7 +24,8 @@ Never answer with a single lens (only GMP, only SWOT, or only one ticker). Build
 - `market-decision-stats` — percentiles, option reach, IPO listing band, cross-market tape  
 - `research-company` / `get-stock-performance` / `search-market-news`  
 - `search-indian-ipos` / `analyse-fno-chain` / `fno-morning`  
-- **growwmcp** if holdings matter  
+- Broker MCP (Groww etc.) **only if connected** and holdings matter  
+- Otherwise public tools are enough for IPO / company / index packs  
 
 ## Rules
 
@@ -34,4 +35,5 @@ Never answer with a single lens (only GMP, only SWOT, or only one ticker). Build
 - If a single-customer / single-index dependency exists, analyse that dependency **in the same reply**.  
 - **Open F&O positions** count as decision asks — full pack required (regime + reach stats + cross-market + manage frame).  
 - **“Today’s analysis”** = full pack for the session’s open items (index + owner positions + pending IPOs), not a recycled one-liner.  
-- Explicitly reuse prior owner feedback in this chat (e.g. Matangi→JK, stats required); do not drop it the next day.
+- Explicitly reuse prior owner feedback in this chat (e.g. Matangi→JK, stats required); do not drop it the next day.  
+- No Groww / no MCP → still ship the pack from internet tools; invite MCP once for holdings depth.
