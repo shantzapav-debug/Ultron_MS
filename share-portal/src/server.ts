@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { join, extname } from "node:path";
+import { join, extname, normalize, resolve } from "node:path";
 import { sql } from "./lib/db.js";
 import {
   hashInviteCode,
@@ -10,9 +10,11 @@ import {
   signSession,
   verifySessionToken,
 } from "./lib/crypto.js";
+import { allowRequest, pruneRateLimits } from "./lib/rate-limit.js";
 
 const PORT = Number(process.env.PORT || 43123);
-const PUBLIC = join(process.cwd(), "public");
+const HOST = process.env.HOST?.trim() || "127.0.0.1";
+const PUBLIC = resolve(join(process.cwd(), "public"));
 
 type InviteRow = {
   id: string;
@@ -41,7 +43,14 @@ function json(res: ServerResponse, status: number, body: unknown) {
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(Buffer.from(chunk));
+  let size = 0;
+  const max = 64 * 1024;
+  for await (const chunk of req) {
+    const buf = Buffer.from(chunk);
+    size += buf.length;
+    if (size > max) throw new Error("body_too_large");
+    chunks.push(buf);
+  }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {};
   return JSON.parse(raw) as unknown;
@@ -71,14 +80,29 @@ function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress || "unknown";
 }
 
+function rateLimited(
+  req: IncomingMessage,
+  res: ServerResponse,
+  bucket: string,
+  limit: number,
+  windowMs: number,
+): boolean {
+  const key = `${bucket}:${clientIp(req)}`;
+  if (allowRequest(key, limit, windowMs)) return false;
+  json(res, 429, { error: "rate_limited" });
+  return true;
+}
+
 function adminOk(req: IncomingMessage, body: Record<string, unknown>): boolean {
   const expected = process.env.INVITE_ADMIN_SECRET?.trim() ?? "";
-  if (!expected) return false;
+  // Reject unset / weak admin secrets so empty==empty cannot pass.
+  if (expected.length < 16) return false;
   const provided =
     (typeof body.adminSecret === "string" && body.adminSecret) ||
     (typeof req.headers["x-ultron-admin-secret"] === "string" &&
       req.headers["x-ultron-admin-secret"]) ||
     "";
+  if (!provided) return false;
   return safeEqual(provided, expected);
 }
 
@@ -111,7 +135,7 @@ async function askUltron(message: string, email: string): Promise<{
     return {
       ok: true,
       reply:
-        "Invite accepted. Ultron hosted chat is not wired yet on this gate — your owner still needs to deploy Ultron_MS and set ULTRON_BASE_URL + ULTRON_ALIAS_TOKEN. Until then, ask them to forward a decision pack, or try again after deploy.",
+        "Invite accepted. Ultron chat is not connected yet. Ask the owner to finish setup, or request a forwarded decision pack.",
     };
   }
 
@@ -131,7 +155,7 @@ async function askUltron(message: string, email: string): Promise<{
   if (!res.ok) {
     return {
       ok: false,
-      reply: `Ultron backend error (${res.status}). Try again later.`,
+      reply: "Ultron is temporarily unavailable. Try again later.",
     };
   }
   let parsed: { sessionId?: string; reply?: string; finalText?: string } = {};
@@ -145,7 +169,7 @@ async function askUltron(message: string, email: string): Promise<{
     reply:
       parsed.reply ||
       parsed.finalText ||
-      "Session started. Open the Ultron playground for the full stream if the host provides one.",
+      "Session started. Check back shortly for the full reply.",
   };
   if (parsed.sessionId) result.sessionId = parsed.sessionId;
   return result;
@@ -161,8 +185,9 @@ const MIME: Record<string, string> = {
 
 async function serveStatic(res: ServerResponse, path: string) {
   try {
-    const file = join(PUBLIC, path === "/" ? "index.html" : path.replace(/^\//, ""));
-    if (!file.startsWith(PUBLIC)) {
+    const rel = path === "/" ? "index.html" : path.replace(/^\//, "");
+    const file = resolve(PUBLIC, normalize(rel));
+    if (file !== PUBLIC && !file.startsWith(PUBLIC + "/")) {
       json(res, 403, { error: "forbidden" });
       return;
     }
@@ -182,6 +207,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const path = url.pathname;
   const method = req.method || "GET";
 
+  if (Math.random() < 0.02) pruneRateLimits();
+
   try {
     if (method === "GET" && path === "/api/health") {
       json(res, 200, {
@@ -190,12 +217,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           process.env.ULTRON_BASE_URL?.trim() &&
             process.env.ULTRON_ALIAS_TOKEN?.trim(),
         ),
-        adminConfigured: Boolean(process.env.INVITE_ADMIN_SECRET?.trim()),
+        adminConfigured: Boolean(
+          (process.env.INVITE_ADMIN_SECRET?.trim() ?? "").length >= 16,
+        ),
       });
       return;
     }
 
     if (method === "GET" && path === "/api/me") {
+      if (rateLimited(req, res, "me", 60, 60_000)) return;
       const session = await requireSession(req);
       if (!session) {
         json(res, 401, { ok: false, authenticated: false });
@@ -214,9 +244,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (method === "POST" && path === "/api/admin/mint") {
+      if (rateLimited(req, res, "admin", 20, 60_000)) return;
       const body = (await readBody(req)) as Record<string, unknown>;
       if (!adminOk(req, body)) {
-        json(res, 401, { error: "admin_secret_required" });
+        json(res, 401, { error: "unauthorized" });
         return;
       }
       const count = Math.min(
@@ -225,7 +256,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       );
       const label =
         typeof body.label === "string" ? body.label.slice(0, 120) : null;
-      const days = Number(body.expiresInDays ?? 30) || 30;
+      const days = Math.min(90, Math.max(1, Number(body.expiresInDays ?? 30) || 30));
       const codes: { code: string; inviteId: string; expiresAt: string }[] = [];
       for (let i = 0; i < count; i++) {
         const code = mintInviteCode();
@@ -240,7 +271,6 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         );
         codes.push({ code, inviteId, expiresAt });
       }
-      // Codes are shown once to the admin response only — never logged.
       json(res, 200, {
         ok: true,
         note: "Each code is single-use and binds to the first email that redeems it. Share one code per person.",
@@ -250,9 +280,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (method === "POST" && path === "/api/admin/list") {
+      if (rateLimited(req, res, "admin", 20, 60_000)) return;
       const body = (await readBody(req)) as Record<string, unknown>;
       if (!adminOk(req, body)) {
-        json(res, 401, { error: "admin_secret_required" });
+        json(res, 401, { error: "unauthorized" });
         return;
       }
       const rows = await sql<{
@@ -273,11 +304,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (method === "POST" && path === "/api/redeem") {
+      if (rateLimited(req, res, "redeem", 10, 60_000)) return;
       const body = (await readBody(req)) as Record<string, unknown>;
       const code = typeof body.code === "string" ? body.code.trim() : "";
       const email =
         typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-      if (!code || !email || !email.includes("@")) {
+      if (!code || !email || !email.includes("@") || email.length > 254) {
         json(res, 400, { error: "code_and_email_required" });
         return;
       }
@@ -299,10 +331,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (invite.redeemed_at) {
         json(res, 409, {
           error: "code_already_used",
-          hint: "This invite was already redeemed. Ask the owner for a new one-time code — resharing used codes does not work.",
-          redeemedEmailHint: invite.redeemed_email
-            ? `${invite.redeemed_email.slice(0, 2)}***`
-            : undefined,
+          hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
         });
         return;
       }
@@ -317,7 +346,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!updated[0]) {
         json(res, 409, {
           error: "code_already_used",
-          hint: "Someone else just redeemed this code. Ask the owner for a fresh one.",
+          hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
         });
         return;
       }
@@ -339,9 +368,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     if (method === "POST" && path === "/api/ask") {
+      if (rateLimited(req, res, "ask", 12, 60_000)) return;
       const session = await requireSession(req);
       if (!session) {
         json(res, 401, { error: "redeem_invite_first" });
+        return;
+      }
+      // Per-session cap as well (paid backend).
+      if (
+        !allowRequest(`ask-session:${session.id}`, 20, 60 * 60 * 1000)
+      ) {
+        json(res, 429, { error: "rate_limited" });
         return;
       }
       const body = (await readBody(req)) as Record<string, unknown>;
@@ -373,16 +410,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     json(res, 405, { error: "method_not_allowed" });
-  } catch (err) {
-    json(res, 500, {
-      error: "server_error",
-      message: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
+    json(res, 500, { error: "server_error" });
   }
 }
 
+function assertRuntimeSecrets(): void {
+  const session = process.env.SESSION_SIGNING_SECRET?.trim() ?? "";
+  if (session.length < 24) {
+    console.error(
+      "Refusing to start: set SESSION_SIGNING_SECRET (min 24 chars) in the environment.",
+    );
+    process.exit(1);
+  }
+}
+
+assertRuntimeSecrets();
+
 createServer((req, res) => {
   void handle(req, res);
-}).listen(PORT, "127.0.0.1", () => {
-  console.log(`ultron-invite-gate listening on http://127.0.0.1:${PORT}`);
+}).listen(PORT, HOST, () => {
+  console.log(`ultron-invite-gate listening on http://${HOST}:${PORT}`);
 });

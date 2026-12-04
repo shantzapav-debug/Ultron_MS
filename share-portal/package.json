@@ -7,7 +7,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "build": "tsc && node scripts/migrate.mjs",
     "start": "node dist/server.js",
-    "dev": "tsc && INVITE_ADMIN_SECRET=dev-admin-secret SESSION_SIGNING_SECRET=dev-session node dist/server.js"
+    "dev": "tsc && node dist/server.js"
   },
   "keywords": [],
   "author": "",

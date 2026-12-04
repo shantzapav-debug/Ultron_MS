@@ -13,12 +13,13 @@ export function hashInviteCode(code: string): string {
   return createHash("sha256").update(code.trim()).digest("hex");
 }
 
+/** Requires SESSION_SIGNING_SECRET from the host — no code fallback. */
 export function sessionSecret(): string {
-  return (
-    process.env.SESSION_SIGNING_SECRET?.trim() ||
-    process.env.INVITE_ADMIN_SECRET?.trim() ||
-    "dev-only-session-secret"
-  );
+  const value = process.env.SESSION_SIGNING_SECRET?.trim() ?? "";
+  if (value.length < 24) {
+    throw new Error("SESSION_SIGNING_SECRET is missing or too short");
+  }
+  return value;
 }
 
 export function signSession(sessionId: string): string {
@@ -30,9 +31,15 @@ export function signSession(sessionId: string): string {
 
 export function verifySessionToken(token: string | undefined): string | null {
   if (!token) return null;
+  let secret: string;
+  try {
+    secret = sessionSecret();
+  } catch {
+    return null;
+  }
   const [sessionId, sig] = token.split(".");
   if (!sessionId || !sig) return null;
-  const expected = createHmac("sha256", sessionSecret())
+  const expected = createHmac("sha256", secret)
     .update(sessionId)
     .digest("base64url");
   try {
