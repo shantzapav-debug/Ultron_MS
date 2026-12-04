@@ -1,6 +1,6 @@
 export type DashboardIdea = {
   name: string;
-  kind: "etf" | "index" | "stock" | "ipo";
+  kind: "etf" | "index" | "stock" | "ipo" | "fno";
   action: "consider" | "watch" | "skip";
   whyPurchase: string;
   metrics: string;
@@ -102,7 +102,7 @@ export function buildDashboardHtml(brief: DashboardBrief): string {
         <tr>
           <td style="padding:22px 28px 8px;">
             <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#0f766e;">This week's purchase dashboard</div>
-            <div style="margin-top:6px;font-size:14px;color:#475569;line-height:1.45;">Indexes, ETFs (Nifty / Nippon / BeES), stocks, and IPOs — with why to buy or wait.</div>
+            <div style="margin-top:6px;font-size:14px;color:#475569;line-height:1.45;">Indexes, ETFs, stocks, IPOs, and F&amp;O frames — with why to buy or wait.</div>
           </td>
         </tr>
 

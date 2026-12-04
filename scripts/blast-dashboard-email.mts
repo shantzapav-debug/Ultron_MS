@@ -21,6 +21,7 @@ const WATCHLIST: Row[] = [
   { name: "Nifty 50 (via BeES proxy)", kind: "index", symbol: "NIFTYBEES.NS" },
   { name: "Nippon India ETF Bank BeES", kind: "etf", symbol: "BANKBEES.NS" },
   { name: "Vodafone Idea (Vi)", kind: "stock", symbol: "IDEA.NS" },
+  { name: "NVIDIA", kind: "stock", symbol: "NVDA" },
 ];
 
 function fmtPct(n: number | null | undefined): string {

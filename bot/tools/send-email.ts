@@ -10,7 +10,7 @@ import { sendSmtpEmail } from "../lib/smtp.js";
 
 const ideaSchema = z.object({
   name: z.string(),
-  kind: z.enum(["etf", "index", "stock", "ipo"]),
+  kind: z.enum(["etf", "index", "stock", "ipo", "fno"]),
   action: z.enum(["consider", "watch", "skip"]),
   whyPurchase: z.string(),
   metrics: z.string(),
@@ -27,7 +27,7 @@ export default defineTool({
   description: prompt`
     Email the Ultron_MS invest dashboard (HTML) to all EMAIL_TO recipients.
     Prefer the dashboard object so the email looks like a purchase dashboard —
-    include ETFs/indexes (Nifty BeES, Nippon ETFs, Nifty) AND stocks/IPOs, not IPOs only.
+    include ETFs/indexes AND stocks/IPOs/F&O rows as relevant — not IPOs only, not BeES-only.
     Call after tools have produced metrics. Decision frames only, not advice.
   `,
   effect: "write",

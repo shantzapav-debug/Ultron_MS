@@ -3,7 +3,7 @@ import { defineAgent } from "@grok/agent-sdk";
 export default defineAgent({
   name: "Ultron_MS",
   description:
-    "Ultron_MS — Market Share analysis: Indian equities, IPOs, Groww holdings, and company diligence for buy decisions.",
+    "Ultron_MS — Market Share analysis: Indian & global equities, F&O levels, IPOs, Groww holdings, and company diligence.",
   model: {
     id: "grok-4.7",
     params: [
@@ -18,6 +18,8 @@ export default defineAgent({
       "news.google.com",
       "mcp.groww.in",
       "groww.in",
+      "www.nseindia.com",
+      "nseindia.com",
       "smtp.gmail.com",
     ],
     secretNames: ["SMTP_USER", "SMTP_PASS", "EMAIL_TO", "EMAIL_FROM"],

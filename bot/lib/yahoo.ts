@@ -5,6 +5,14 @@ export type QuotePoint = {
   close: number;
 };
 
+export type DailyBar = {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+};
+
 export type StockPerformance = {
   symbol: string;
   currency: string | null;
@@ -175,6 +183,84 @@ export async function fetchSymbolNews(
       ? new Date(item.providerPublishTime * 1000).toISOString()
       : null,
   }));
+}
+
+export async function fetchDailyBars(options: {
+  symbol: string;
+  range?: string;
+}): Promise<DailyBar[]> {
+  const range = options.range ?? "3mo";
+  const symbol = options.symbol.trim().toUpperCase();
+  const url =
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
+    `?range=${encodeURIComponent(range)}&interval=1d`;
+
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": "moneyview-vi-analyst/0.1",
+      Accept: "application/json",
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Yahoo chart HTTP ${res.status} for ${symbol}`);
+  }
+
+  const body = (await res.json()) as ChartResponse & {
+    chart?: {
+      result?: Array<{
+        timestamp?: number[];
+        indicators?: {
+          quote?: Array<{
+            open?: Array<number | null>;
+            high?: Array<number | null>;
+            low?: Array<number | null>;
+            close?: Array<number | null>;
+          }>;
+        };
+      }>;
+    };
+  };
+  if (body.chart?.error?.description) {
+    throw new Error(body.chart.error.description);
+  }
+  const result = body.chart?.result?.[0];
+  if (!result) throw new Error(`No chart data for ${symbol}`);
+
+  const timestamps = result.timestamp ?? [];
+  const q = result.indicators?.quote?.[0] ?? {};
+  const opens = q.open ?? [];
+  const highs = q.high ?? [];
+  const lows = q.low ?? [];
+  const closes = q.close ?? [];
+  const bars: DailyBar[] = [];
+  for (let i = 0; i < timestamps.length; i++) {
+    const open = opens[i];
+    const high = highs[i];
+    const low = lows[i];
+    const close = closes[i];
+    const ts = timestamps[i];
+    if (
+      ts == null ||
+      open == null ||
+      high == null ||
+      low == null ||
+      close == null ||
+      !Number.isFinite(open) ||
+      !Number.isFinite(high) ||
+      !Number.isFinite(low) ||
+      !Number.isFinite(close)
+    ) {
+      continue;
+    }
+    bars.push({
+      date: new Date(ts * 1000).toISOString().slice(0, 10),
+      open,
+      high,
+      low,
+      close,
+    });
+  }
+  return bars;
 }
 
 export async function fetchGoogleNewsRss(

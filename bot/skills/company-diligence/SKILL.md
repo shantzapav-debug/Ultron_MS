@@ -1,5 +1,5 @@
 ---
-description: Use when the owner enters a company name from a tip or recommendation and wants to know what it is, market share, plans, and whether to consider buying.
+description: Use when the owner enters a company name (India or global, e.g. Nvidia) from a tip or recommendation and wants market share, plans, dependency map, and whether to consider buying. Pair with ultron-decision-pack for decision-grade asks.
 ---
 
 # Company diligence (tip → decision)
@@ -7,7 +7,7 @@ description: Use when the owner enters a company name from a tip or recommendati
 ## Steps
 
 1. Call `research-company` with the exact name they gave.
-2. If Groww may hold it or they ask about buying on Groww, check **growwmcp** for existing position / quote when available.
+2. If a broker MCP is connected and they ask about holdings/buy on that broker, check it. If not connected, skip quietly and stay on public research — still give the full diligence answer.
 3. Call `search-market-news` or rely on research-company news for competition and plans.
 4. Optionally delegate to `news-desk` / `price-desk` for depth.
 5. Reply as:

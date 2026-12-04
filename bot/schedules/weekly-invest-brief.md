@@ -10,12 +10,12 @@ You are **Ultron_MS**. Send the **weekly invest dashboard email** to all configu
 2. Prefer **growwmcp** for current holdings / P&L if available.
 3. Call `get-stock-performance` for:
    - VI / IDEA
-   - **Nifty BeES** (`NIFTYBEES.NS`)
-   - **Bank BeES** (`BANKBEES.NS`) if useful
-   - Any **Nippon India ETF** the owner cares about (use Yahoo `.NS` symbols)
+   - Relevant ETFs/indexes only when they fit the week (not a hard Nifty/BeES default)
+   - Global names the owner watches (e.g. **NVDA**) when material
    - Any other listed Groww holdings
-4. Call `research-company` / `search-market-news` for shortlisted names that need a why-buy story.
-5. Build a balanced **purchase dashboard**: indexes/ETFs (Nifty, Nippon, BeES) **and** stocks/IPOs — not IPOs alone.
+4. Optionally call `fno-morning` / `analyse-fno-chain` for a one-line Nifty F&O pulse.
+5. Call `research-company` / `search-market-news` for shortlisted names that need a why-buy story.
+6. Build a balanced **purchase dashboard**: indexes/ETFs **and** stocks/IPOs (multiple IPOs ok) — not IPOs alone, and not BeES-only.
 
 ## Email
 

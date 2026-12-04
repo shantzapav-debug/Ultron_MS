@@ -33,6 +33,30 @@ const HOLDINGS: Record<string, HoldingAlias> = {
     notes:
       "MoneyView (Whizdm Finance) is typically not listed on NSE/BSE. Ask the owner for the exact ticker, exchange, or vehicle (unlisted / fund / other) if they hold exposure.",
   },
+  nvidia: {
+    label: "NVIDIA",
+    symbols: ["NVDA"],
+    listed: true,
+    notes: "US listing NVDA (Nasdaq).",
+  },
+  nvda: {
+    label: "NVIDIA",
+    symbols: ["NVDA"],
+    listed: true,
+    notes: "US listing NVDA (Nasdaq).",
+  },
+  nifty: {
+    label: "Nifty 50",
+    symbols: ["^NSEI"],
+    listed: true,
+    notes: "NSE Nifty 50 index (^NSEI).",
+  },
+  banknifty: {
+    label: "Bank Nifty",
+    symbols: ["^NSEBANK"],
+    listed: true,
+    notes: "NSE Bank Nifty index (^NSEBANK).",
+  },
 };
 
 export function resolveHolding(query: string): HoldingAlias | null {

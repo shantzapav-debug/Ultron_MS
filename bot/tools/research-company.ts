@@ -1,10 +1,8 @@
 import { prompt } from "@grok/agent-sdk";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import {
-  looksLikeSymbol,
-  resolveHolding,
-} from "../lib/holdings.js";
+import { resolveHolding } from "../lib/holdings.js";
+import { candidateSymbols } from "../lib/symbols.js";
 import {
   fetchGoogleNewsRss,
   fetchStockPerformance,
@@ -14,6 +12,7 @@ import {
 export default defineTool({
   description: prompt`
     Research a company the owner is considering (e.g. from someone's recommendation).
+    Works for Indian and global names (e.g. Nvidia / NVDA).
     Returns listing status, recent performance if listed, and recent news for market-share / plans context.
     Prefer this when they paste a company name and want a diligence pass.
   `,
@@ -36,15 +35,7 @@ export default defineTool({
     if (holding?.listed === false) {
       // skip chart
     } else {
-      const symbols =
-        holding?.symbols?.length
-          ? holding.symbols
-          : looksLikeSymbol(company)
-            ? [company.trim().toUpperCase()]
-            : [
-                `${company.trim().toUpperCase().replace(/\s+/g, "")}.NS`,
-                `${company.trim().toUpperCase().replace(/\s+/g, "")}.BO`,
-              ];
+      const symbols = candidateSymbols(company);
 
       for (const symbol of symbols) {
         try {
