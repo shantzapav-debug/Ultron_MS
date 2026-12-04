@@ -4,7 +4,6 @@ export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(12).toString("hex")}`;
 }
 
-/** Human-facing invite code (shown once). */
 export function mintInviteCode(): string {
   return randomBytes(18).toString("base64url");
 }
@@ -13,30 +12,24 @@ export function hashInviteCode(code: string): string {
   return createHash("sha256").update(code.trim()).digest("hex");
 }
 
-/** Requires SESSION_SIGNING_SECRET from the host — no code fallback. */
-export function sessionSecret(): string {
+/** Returns null when the host has not configured a signing secret yet. */
+export function sessionSecretOrNull(): string | null {
   const value = process.env.SESSION_SIGNING_SECRET?.trim() ?? "";
-  if (value.length < 24) {
-    throw new Error("SESSION_SIGNING_SECRET is missing or too short");
-  }
+  if (value.length < 24) return null;
   return value;
 }
 
-export function signSession(sessionId: string): string {
-  const sig = createHmac("sha256", sessionSecret())
-    .update(sessionId)
-    .digest("base64url");
+export function signSession(sessionId: string): string | null {
+  const secret = sessionSecretOrNull();
+  if (!secret) return null;
+  const sig = createHmac("sha256", secret).update(sessionId).digest("base64url");
   return `${sessionId}.${sig}`;
 }
 
 export function verifySessionToken(token: string | undefined): string | null {
   if (!token) return null;
-  let secret: string;
-  try {
-    secret = sessionSecret();
-  } catch {
-    return null;
-  }
+  const secret = sessionSecretOrNull();
+  if (!secret) return null;
   const [sessionId, sig] = token.split(".");
   if (!sessionId || !sig) return null;
   const expected = createHmac("sha256", secret)
@@ -57,4 +50,14 @@ export function safeEqual(a: string, b: string): boolean {
   const bb = Buffer.from(b);
   if (ba.length !== bb.length) return false;
   return timingSafeEqual(ba, bb);
+}
+
+export function adminSecretConfigured(): boolean {
+  return (process.env.INVITE_ADMIN_SECRET?.trim() ?? "").length >= 16;
+}
+
+export function adminSecretMatches(provided: string): boolean {
+  const expected = process.env.INVITE_ADMIN_SECRET?.trim() ?? "";
+  if (expected.length < 16 || !provided) return false;
+  return safeEqual(provided, expected);
 }
