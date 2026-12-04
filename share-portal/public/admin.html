@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Ultron invite admin</title><link rel="stylesheet" href="/styles.css"/></head>
+<body><main class="shell wide"><p class="brand">Ultron_MS · owner</p><h1>Mint one-time invites</h1>
+<p class="lede">Codes are shown once. Share one code per friend. When they redeem, you see their email in the list — reshared codes fail.</p>
+<form id="mint"><label>Admin secret<input name="adminSecret" type="password" required/></label>
+<label>How many<input name="count" type="number" min="1" max="20" value="3"/></label>
+<label>Label (optional)<input name="label" placeholder="friends-dec-2026"/></label>
+<button type="submit">Mint codes</button></form>
+<pre id="codes" class="out" hidden></pre>
+<button id="listBtn" type="button" class="secondary">Refresh redemption list</button>
+<pre id="list" class="out" hidden></pre></main>
+<script>
+let lastSecret=""; const codes=document.getElementById("codes"); const list=document.getElementById("list");
+document.getElementById("mint").addEventListener("submit",async(e)=>{e.preventDefault();
+const data=Object.fromEntries(new FormData(e.target).entries()); lastSecret=data.adminSecret; data.count=Number(data.count||1);
+codes.hidden=false; codes.textContent="Minting…";
+const res=await fetch("/api/admin/mint",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
+codes.textContent=JSON.stringify(await res.json(),null,2);});
+document.getElementById("listBtn").addEventListener("click",async()=>{
+if(!lastSecret) lastSecret=prompt("Admin secret")||""; list.hidden=false; list.textContent="Loading…";
+const res=await fetch("/api/admin/list",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({adminSecret:lastSecret})});
+list.textContent=JSON.stringify(await res.json(),null,2);});
+</script></body></html>
