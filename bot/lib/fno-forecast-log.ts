@@ -60,10 +60,14 @@ export function readForecastLog(
 export function writeForecastEntry(
   entry: ForecastLogEntry,
   file = DEFAULT_PATH,
+  options?: { overwrite?: boolean },
 ): void {
   ensureDir(file);
   const all = readForecastLog(file);
-  all[`${entry.dateIst}:${entry.symbol}`] = entry;
+  const key = `${entry.dateIst}:${entry.symbol}`;
+  // Keep the first same-day snapshot (morning mail) unless overwrite is forced.
+  if (all[key] && options?.overwrite !== true) return;
+  all[key] = entry;
   fs.writeFileSync(file, JSON.stringify(all, null, 2), "utf8");
 }
 
