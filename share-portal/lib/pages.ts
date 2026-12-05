@@ -3,7 +3,7 @@
 export const indexHtml = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Ultron invite</title><link rel="stylesheet" href="/styles.css"/></head>
 <body><main class="shell"><p class="brand">Ultron_MS</p><h1>Redeem your one-time invite</h1>
-<p class="lede">Each invite code works once. Enter your email so the owner can see who activated access. Used codes cannot be reshared.</p>
+<p class="lede">Each invite code binds to the first email that redeems it. Others cannot reuse it. If you already redeemed, enter the same email + code again to resume — no new code needed.</p>
 <form id="redeem"><label>Invite code<input name="code" autocomplete="off" required placeholder="Paste code"/></label>
 <label>Your email<input name="email" type="email" required placeholder="you@example.com"/></label>
 <button type="submit">Redeem &amp; continue</button></form>

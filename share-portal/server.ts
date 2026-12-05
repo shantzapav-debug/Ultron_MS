@@ -56,6 +56,7 @@ type SessionRow = {
 type InviteRow = {
   id: string;
   redeemed_at: string | null;
+  redeemed_email?: string | null;
   expires_at: string | null;
 };
 
@@ -373,7 +374,7 @@ app.post("/api/redeem", async (req, res) => {
     return;
   }
   const rows = await sql<InviteRow>(
-    `select id, redeemed_at, expires_at from invites where code_hash = $1 limit 1`,
+    `select id, redeemed_at, redeemed_email, expires_at from invites where code_hash = $1 limit 1`,
     [hashInviteCode(code)],
   );
   const invite = rows[0];
@@ -385,31 +386,43 @@ app.post("/api/redeem", async (req, res) => {
     res.status(410).json({ error: "code_expired" });
     return;
   }
+
+  let inviteId = invite.id;
+  let resumed = false;
+
   if (invite.redeemed_at) {
-    res.status(409).json({
-      error: "code_already_used",
-      hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
-    });
-    return;
+    const bound = (invite.redeemed_email ?? "").trim().toLowerCase();
+    // Same person + same code can resume after cookie/DB restart; others cannot reshare.
+    if (!bound || bound !== email) {
+      res.status(409).json({
+        error: "code_already_used",
+        hint: "This invite was already redeemed by someone else. Ask the owner for a new one-time code.",
+      });
+      return;
+    }
+    resumed = true;
+  } else {
+    const updated = await sql<InviteRow>(
+      `update invites
+       set redeemed_at = now(), redeemed_email = $2, redeemed_by_ip = $3
+       where id = $1 and redeemed_at is null
+       returning id, redeemed_at, redeemed_email, expires_at`,
+      [invite.id, email, clientIp(req)],
+    );
+    if (!updated[0]) {
+      res.status(409).json({
+        error: "code_already_used",
+        hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
+      });
+      return;
+    }
+    inviteId = updated[0].id;
   }
-  const updated = await sql<InviteRow>(
-    `update invites
-     set redeemed_at = now(), redeemed_email = $2, redeemed_by_ip = $3
-     where id = $1 and redeemed_at is null
-     returning id, redeemed_at, expires_at`,
-    [invite.id, email, clientIp(req)],
-  );
-  if (!updated[0]) {
-    res.status(409).json({
-      error: "code_already_used",
-      hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
-    });
-    return;
-  }
+
   const sessionId = newId("ses");
   await sql(
     `insert into sessions (id, invite_id, email) values ($1, $2, $3)`,
-    [sessionId, invite.id, email],
+    [sessionId, inviteId, email],
   );
   const token = signSession(sessionId);
   if (!token) {
@@ -424,8 +437,10 @@ app.post("/api/redeem", async (req, res) => {
   res.json({
     ok: true,
     email,
-    message:
-      "Invite redeemed. This code cannot be used again. You are signed in on this browser only.",
+    resumed,
+    message: resumed
+      ? "Welcome back. Same invite + email restored your session — no new code needed."
+      : "Invite redeemed. Others cannot reuse this code. Keep this browser signed in, or redeem again later with the same email + code.",
   });
 });
 
