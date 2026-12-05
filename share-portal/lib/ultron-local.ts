@@ -33,9 +33,25 @@ type GrowwOpenIpo = {
   subscription: number | null;
   openDate: string;
   closeDate: string;
+  openMs: number;
+  closeMs: number;
   searchId: string;
   isPreApply: boolean;
+  status: "open" | "pre_apply" | "upcoming";
   growwUrl: string;
+};
+
+type GrowwIpoResearch = {
+  searchId: string;
+  about: string | null;
+  sector: string | null;
+  pros: string[];
+  cons: string[];
+  financials: string[];
+  peers: string[];
+  issueSizeCr: number | null;
+  subscriptionBreakup: string[];
+  error?: string;
 };
 
 function stripTags(html: string): string {
@@ -159,10 +175,23 @@ async function fetchYahoo(symbol: string): Promise<YahooPerf> {
   }
 }
 
-/** Groww public IPO dashboard (same list as groww.in/ipo). */
+function priceBandFromCategories(
+  categories:
+    | Array<{ minPrice?: number; maxPrice?: number; category?: string }>
+    | undefined,
+): string {
+  const ind = (categories ?? []).find((c) => c.category === "IND");
+  const minP = ind?.minPrice ?? categories?.[0]?.minPrice;
+  const maxP = ind?.maxPrice ?? categories?.[0]?.maxPrice;
+  if (minP == null || maxP == null) return "n/a";
+  return minP === maxP ? `₹${minP}` : `₹${minP} – ₹${maxP}`;
+}
+
+/** Groww public IPO dashboard (same lists as groww.in/ipo). */
 export async function fetchGrowwOpenIpos(): Promise<{
   ok: boolean;
   items: GrowwOpenIpo[];
+  upcoming: GrowwOpenIpo[];
   error?: string;
 }> {
   try {
@@ -174,14 +203,24 @@ export async function fetchGrowwOpenIpos(): Promise<{
       },
     });
     if (!res.ok) {
-      return { ok: false, items: [], error: `groww_http_${res.status}` };
+      return {
+        ok: false,
+        items: [],
+        upcoming: [],
+        error: `groww_http_${res.status}`,
+      };
     }
     const html = await res.text();
     const m = html.match(
       /<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/,
     );
     if (!m?.[1]) {
-      return { ok: false, items: [], error: "groww_next_data_missing" };
+      return {
+        ok: false,
+        items: [],
+        upcoming: [],
+        error: "groww_next_data_missing",
+      };
     }
     const data = JSON.parse(m[1]) as {
       props?: {
@@ -201,56 +240,218 @@ export async function fetchGrowwOpenIpos(): Promise<{
               category?: string;
             }>;
           }>;
+          upcomingDataList?: Array<{
+            symbol?: string;
+            companyName?: string;
+            searchId?: string;
+            isSme?: boolean;
+            bidStartTimestamp?: number;
+          }>;
         };
       };
     };
-    const raw = data.props?.pageProps?.openDataList ?? [];
     const now = Date.now();
     const items: GrowwOpenIpo[] = [];
-    for (const row of raw) {
+    for (const row of data.props?.pageProps?.openDataList ?? []) {
       const name = row.companyName?.trim();
       const symbol = row.symbol?.trim();
       if (!name || !symbol) continue;
       const start = row.bidStartTimestamp ?? 0;
       const end = row.bidEndTimestamp ?? 0;
-      // Currently open for apply (not merely pre-apply / future window).
-      const live =
-        !row.isPreApply &&
-        start > 0 &&
-        end > 0 &&
-        now >= start &&
-        now <= end;
-      if (!live) continue;
-      const ind = (row.categories ?? []).find((c) => c.category === "IND");
-      const minP = ind?.minPrice ?? row.categories?.[0]?.minPrice;
-      const maxP = ind?.maxPrice ?? row.categories?.[0]?.maxPrice;
-      const priceBand =
-        minP != null && maxP != null
-          ? minP === maxP
-            ? `₹${minP}`
-            : `₹${minP} – ₹${maxP}`
-          : "n/a";
-      items.push({
+      const searchId = row.searchId ?? symbol.toLowerCase();
+      const base = {
         name,
         symbol,
-        board: row.isSme ? "SME" : "Mainboard",
-        priceBand,
+        board: (row.isSme ? "SME" : "Mainboard") as "Mainboard" | "SME",
+        priceBand: priceBandFromCategories(row.categories),
         subscription:
           typeof row.overallSubscription === "number"
             ? row.overallSubscription
             : null,
         openDate: start ? istDate(start) : "n/a",
         closeDate: end ? istDate(end) : "n/a",
-        searchId: row.searchId ?? symbol.toLowerCase(),
+        openMs: start,
+        closeMs: end,
+        searchId,
         isPreApply: Boolean(row.isPreApply),
-        growwUrl: `https://groww.in/ipo/${row.searchId ?? symbol.toLowerCase()}`,
+        growwUrl: `https://groww.in/ipo/${searchId}`,
+      };
+      const live =
+        !row.isPreApply &&
+        start > 0 &&
+        end > 0 &&
+        now >= start &&
+        now <= end;
+      if (live) {
+        items.push({ ...base, status: "open" });
+      } else if (row.isPreApply || (start > now && start > 0)) {
+        items.push({
+          ...base,
+          status: row.isPreApply ? "pre_apply" : "upcoming",
+        });
+      }
+    }
+
+    const upcoming: GrowwOpenIpo[] = [];
+    for (const row of data.props?.pageProps?.upcomingDataList ?? []) {
+      const name = row.companyName?.trim();
+      const symbol = (row.symbol ?? row.searchId ?? "").trim();
+      if (!name) continue;
+      const start = row.bidStartTimestamp ?? 0;
+      const searchId =
+        row.searchId ?? (symbol.toLowerCase() || name.toLowerCase());
+      upcoming.push({
+        name,
+        symbol: symbol || searchId,
+        board: row.isSme ? "SME" : "Mainboard",
+        priceBand: "n/a",
+        subscription: null,
+        openDate: start ? istDate(start) : "TBA",
+        closeDate: "TBA",
+        openMs: start,
+        closeMs: 0,
+        searchId,
+        isPreApply: false,
+        status: "upcoming",
+        growwUrl: `https://groww.in/ipo/${searchId}`,
       });
     }
-    return { ok: items.length > 0, items };
+
+    return {
+      ok: items.some((i) => i.status === "open") || upcoming.length > 0,
+      items: items.filter((i) => i.status === "open"),
+      upcoming: [
+        ...items.filter((i) => i.status !== "open"),
+        ...upcoming,
+      ],
+    };
   } catch (err) {
     return {
       ok: false,
       items: [],
+      upcoming: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function fetchGrowwIpoResearch(
+  searchId: string,
+): Promise<GrowwIpoResearch> {
+  try {
+    const res = await fetch(`https://groww.in/ipo/${encodeURIComponent(searchId)}`, {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (compatible; UltronInviteGate/1.0; +research)",
+        accept: "text/html",
+      },
+    });
+    if (!res.ok) {
+      return {
+        searchId,
+        about: null,
+        sector: null,
+        pros: [],
+        cons: [],
+        financials: [],
+        peers: [],
+        issueSizeCr: null,
+        subscriptionBreakup: [],
+        error: `groww_detail_http_${res.status}`,
+      };
+    }
+    const html = await res.text();
+    const m = html.match(
+      /<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/,
+    );
+    if (!m?.[1]) {
+      return {
+        searchId,
+        about: null,
+        sector: null,
+        pros: [],
+        cons: [],
+        financials: [],
+        peers: [],
+        issueSizeCr: null,
+        subscriptionBreakup: [],
+        error: "groww_detail_missing",
+      };
+    }
+    const data = JSON.parse(m[1]) as {
+      props?: {
+        pageProps?: {
+          ipoData?: {
+            aboutCompany?: { aboutCompany?: string; yearFounded?: string };
+            sector?: string;
+            pros?: string[];
+            cons?: string[];
+            issueSize?: number;
+            financials?: Array<{
+              title?: string;
+              yearly?: Record<string, number>;
+            }>;
+            peerList?: Array<{ companyName?: string; symbol?: string }>;
+            subscriptionRates?: Array<{
+              categoryName?: string;
+              subscriptionRate?: number;
+            }>;
+          };
+        };
+      };
+    };
+    const d = data.props?.pageProps?.ipoData ?? {};
+    const about = d.aboutCompany?.aboutCompany?.trim() || null;
+    const financials: string[] = [];
+    for (const row of d.financials ?? []) {
+      const years = Object.entries(row.yearly ?? {}).sort(([a], [b]) =>
+        a.localeCompare(b),
+      );
+      if (!row.title || !years.length) continue;
+      financials.push(
+        `${row.title}: ` +
+          years.map(([y, v]) => `${y}=${v}`).join(", ") +
+          " (₹ Cr, Groww)",
+      );
+    }
+    const peers = (d.peerList ?? [])
+      .map((p) => p.companyName || p.symbol || "")
+      .filter(Boolean)
+      .slice(0, 5);
+    const subscriptionBreakup = (d.subscriptionRates ?? [])
+      .filter((s) => typeof s.subscriptionRate === "number")
+      .map(
+        (s) =>
+          `${s.categoryName ?? "Cat"}: ${Number(s.subscriptionRate!.toFixed(2))}x`,
+      );
+    const issueSizeCr =
+      typeof d.issueSize === "number"
+        ? d.issueSize >= 1e5
+          ? d.issueSize / 1e7
+          : d.issueSize
+        : null;
+    return {
+      searchId,
+      about: about ? about.slice(0, 700) : null,
+      sector: d.sector ?? null,
+      pros: (d.pros ?? []).slice(0, 3).map((p) => p.slice(0, 280)),
+      cons: (d.cons ?? []).slice(0, 3).map((c) => c.slice(0, 280)),
+      financials: financials.slice(0, 4),
+      peers,
+      issueSizeCr,
+      subscriptionBreakup,
+    };
+  } catch (err) {
+    return {
+      searchId,
+      about: null,
+      sector: null,
+      pros: [],
+      cons: [],
+      financials: [],
+      peers: [],
+      issueSizeCr: null,
+      subscriptionBreakup: [],
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -260,10 +461,22 @@ function wantsOpenIpoShortlist(message: string): boolean {
   const lower = message.toLowerCase();
   if (!/\bipos?\b/.test(lower)) return false;
   return (
-    /\b(3|three|few|top|best|suggest|recommend|shortlist|which|open|invest|apply|buy|bet|now|today)\b/.test(
+    /\b(3|three|few|top|best|suggest|recommend|shortlist|which|open|invest|apply|buy|bet|now|today|upcoming|week|purchase)\b/.test(
       lower,
-    ) || /\bipos?\b.*\b(now|today|open)\b/.test(lower)
+    ) || /\bipos?\b.*\b(now|today|open|upcoming)\b/.test(lower)
   );
+}
+
+function wantsUpcomingWeek(message: string): boolean {
+  const lower = message.toLowerCase();
+  return /\bupcoming\b|\bthis week\b|\bnext week\b|\bcoming week\b/.test(
+    lower,
+  );
+}
+
+function endOfWeekMsIst(fromMs = Date.now()): number {
+  // Approximate: next 7 days from now (covers "upcoming week" asks).
+  return fromMs + 7 * 24 * 60 * 60 * 1000;
 }
 
 function guessSubjects(message: string): {
@@ -502,96 +715,166 @@ async function buildOpenIpoReply(message: string): Promise<{
 }> {
   const groww = await fetchGrowwOpenIpos();
   const nifty = await fetchYahoo("^NSEI");
-  const news = await fetchGoogleNews(
-    "India IPO open subscription Encube OR Integris OR Travelstack OR TMC",
-    8,
-  ).catch(() => [] as NewsItem[]);
+  const upcomingWeek = wantsUpcomingWeek(message);
+  const weekEnd = endOfWeekMsIst();
+  const now = Date.now();
 
-  if (!groww.ok || groww.items.length === 0) {
+  if (!groww.ok) {
     return {
       ok: true,
       mode: "local_pack",
       reply: [
-        "Ultron_MS · open IPO shortlist",
+        "Ultron_MS · IPO shortlist + market research",
         "",
-        "Could not load Groww's open IPO list right now" +
+        "Could not load Groww IPO data right now" +
           (groww.error ? ` (${groww.error})` : "") +
           ".",
         "Retry in a minute, or check https://groww.in/ipo directly.",
-        "",
-        "Note: Groww MCP (account connector) covers stocks/F&O/portfolio today — IPO lists come from Groww's public IPO dashboard.",
       ].join("\n"),
     };
   }
 
   const live = groww.items;
-  const top = shortlistOpenIpos(live, 3);
-  const evidence = [
-    "Source: Groww IPO dashboard (groww.in/ipo open list)",
-    `As of: ${new Date().toISOString()}`,
+  // For "upcoming week": open now + issues opening/closing in next 7 days.
+  const weekPool: GrowwOpenIpo[] = [];
+  const seen = new Set<string>();
+  for (const ipo of [
+    ...live,
+    ...groww.upcoming.filter(
+      (u) =>
+        u.openMs > 0 &&
+        u.openMs <= weekEnd &&
+        (u.openMs >= now || u.status === "pre_apply"),
+    ),
+  ]) {
+    const key = ipo.searchId || ipo.symbol;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    weekPool.push(ipo);
+  }
+
+  const pool = upcomingWeek
+    ? weekPool.length
+      ? weekPool
+      : live
+    : live.length
+      ? live
+      : weekPool;
+
+  if (!pool.length) {
+    return {
+      ok: true,
+      mode: "local_pack",
+      reply:
+        "Ultron_MS · IPO shortlist\n\nNo open/upcoming IPOs found on Groww for this window. Check https://groww.in/ipo.",
+    };
+  }
+
+  const top = shortlistOpenIpos(
+    pool.filter((p) => p.status === "open").length
+      ? pool.filter((p) => p.status === "open")
+      : pool,
+    3,
+  );
+
+  const researches = await Promise.all(
+    top.map((ipo) => fetchGrowwIpoResearch(ipo.searchId)),
+  );
+  const newsBatches = await Promise.all(
+    top.map((ipo) =>
+      fetchGoogleNews(`${ipo.name} IPO India`, 4).catch(() => [] as NewsItem[]),
+    ),
+  );
+
+  const researchBlocks: string[] = [];
+  const evidenceParts: string[] = [
+    "Source: Groww IPO dashboard + Groww company IPO pages",
+    `Ask: ${message.trim()}`,
     `Nifty: ${nifty.price ?? "n/a"} (3mo ${fmtPct(nifty.returnPct)})`,
-    "All currently open issues:",
-    ...live.map(
-      (i) =>
-        `- ${i.name} (${i.board}) ${i.priceBand} sub=${i.subscription ?? "n/a"}x close=${i.closeDate}`,
-    ),
-    "Shortlist candidates:",
-    ...top.map(
-      (i, idx) =>
-        `${idx + 1}. ${i.name} — ${i.board}, ${i.priceBand}, sub ${i.subscription ?? "n/a"}x, closes ${i.closeDate}`,
-    ),
-    "Headlines:",
-    ...news.slice(0, 5).map((n) => `- ${n.title}`),
-  ].join("\n");
+    `Window: ${upcomingWeek ? "open now + upcoming ~7 days" : "currently open"}`,
+  ];
+
+  top.forEach((ipo, idx) => {
+    const r = researches[idx]!;
+    const headlines = newsBatches[idx] ?? [];
+    const block = [
+      `### ${idx + 1}. ${ipo.name} (${ipo.board} · ${ipo.status})`,
+      `• Price band: ${ipo.priceBand}` +
+        (r.issueSizeCr != null
+          ? ` · Issue size ~₹${r.issueSizeCr.toFixed(0)} Cr`
+          : ""),
+      `• Bidding: ${ipo.openDate} → ${ipo.closeDate}`,
+      `• Subscription: ${ipo.subscription != null ? `${Number(ipo.subscription.toFixed(2))}x overall` : "n/a"}` +
+        (r.subscriptionBreakup.length
+          ? ` (${r.subscriptionBreakup.join("; ")})`
+          : ""),
+      r.sector ? `• Sector: ${r.sector}` : null,
+      r.about ? `• Business: ${r.about}` : `• Business: thin Groww about-text`,
+      r.financials.length
+        ? `• Financials: ${r.financials.join(" | ")}`
+        : null,
+      r.peers.length ? `• Peers (Groww): ${r.peers.join(", ")}` : null,
+      r.pros.length
+        ? `• Pros: ${r.pros.map((p) => p.slice(0, 160)).join(" / ")}`
+        : null,
+      r.cons.length
+        ? `• Cons / risks: ${r.cons.map((c) => c.slice(0, 160)).join(" / ")}`
+        : null,
+      headlines.length
+        ? `• News: ${headlines
+            .slice(0, 3)
+            .map((h) => h.title)
+            .join(" | ")}`
+        : `• News: thin set`,
+      `• Apply / docs: ${ipo.growwUrl}`,
+    ].filter(Boolean) as string[];
+    researchBlocks.push(block.join("\n"));
+    evidenceParts.push(
+      `${ipo.name}: ${r.about?.slice(0, 220) ?? "n/a"}; pros=${r.pros[0]?.slice(0, 120) ?? "n/a"}; cons=${r.cons[0]?.slice(0, 120) ?? "n/a"}; fin=${r.financials[0] ?? "n/a"}; sub=${ipo.subscription ?? "n/a"}x`,
+    );
+  });
 
   const jev = await callJev({
     kind: "ipo",
-    subject: "Open Indian IPO shortlist (3 names)",
+    subject: "IPO shortlist with Groww market research",
     dependency: null,
     ask: message.trim(),
-    evidence,
+    evidence: evidenceParts.join("\n"),
   });
 
-  const frame = jev.action ?? "CONSIDER";
+  const frame = jev.action ?? "WATCH";
   const confidence =
     jev.evidenceEnough != null && jev.evidenceEnough < 0.35
       ? 40
       : jev.confidence != null
         ? Math.round(jev.confidence * 100)
-        : 55;
+        : 50;
 
   const lines: string[] = [
-    `Ultron_MS · 3 open IPOs (Groww dashboard)`,
+    `Ultron_MS · IPO shortlist + market research (Groww)`,
     ``,
     `Asked: ${message.trim()}`,
     `Nifty spot: ${nifty.price ?? "n/a"} | 3mo ${fmtPct(nifty.returnPct)}`,
-    `Open on Groww now: ${live.length} issue(s)`,
+    `Open now: ${live.length} · Also tracked upcoming/pre-apply: ${groww.upcoming.length}`,
     ``,
-    `## Top 3 to consider applying (open now)`,
-    ...top.map((ipo, i) => {
-      return [
-        `${i + 1}. ${ipo.name} (${ipo.board})`,
-        `   • Price band: ${ipo.priceBand}`,
-        `   • Subscription (overall): ${ipo.subscription != null ? `${Number(ipo.subscription.toFixed(2))}x` : "n/a"}`,
-        `   • Bidding: ${ipo.openDate} → ${ipo.closeDate}`,
-        `   • Apply on Groww: ${ipo.growwUrl}`,
-      ].join("\n");
-    }),
+    `## Shortlist (with research)`,
+    ...researchBlocks,
     ``,
-    `## Also open (not in top 3)`,
-    ...live
-      .filter((i) => !top.some((t) => t.symbol === i.symbol))
+    `## Also on the tape`,
+    ...pool
+      .filter((i) => !top.some((t) => t.searchId === i.searchId))
+      .slice(0, 8)
       .map(
         (i) =>
-          `• ${i.name} (${i.board}) ${i.priceBand} · sub ${i.subscription != null ? `${Number(i.subscription.toFixed(2))}x` : "n/a"} · closes ${i.closeDate}`,
+          `• ${i.name} (${i.board}/${i.status}) ${i.priceBand} · opens ${i.openDate} · closes ${i.closeDate} · sub ${i.subscription != null ? `${Number(i.subscription.toFixed(2))}x` : "n/a"}`,
       ),
     ``,
     `## How Ultron ranked`,
-    `• Prefer Mainboard, then higher live subscription as a soft demand signal`,
-    `• GMP not used as a hard filter (soft / noisy)`,
-    `• SME names carry higher liquidity / disclosure risk`,
+    `• Groww open list first; Mainboard preferred over SME`,
+    `• Then subscription as soft demand only`,
+    `• Market research from Groww company page (about / pros / cons / financials / peers) + news`,
     ``,
-    `## Jev Score (on this shortlist)`,
+    `## Jev Score`,
     jev.error && !jev.composite0to100
       ? `• Unavailable (${jev.error})`
       : `• Composite: ${jev.composite0to100 ?? "n/a"} / 100` +
@@ -606,16 +889,15 @@ async function buildOpenIpoReply(message: string): Promise<{
     `## Decision frame`,
     `• Frame: ${frame}`,
     `• Ultron confidence: ${confidence}/100`,
-    `• Do your own RHP check before UPI approve; subscription can jump on last day`,
+    `• Still read RHP before UPI approve; last-day subscription can jump`,
     ``,
     `## Layman blurb`,
-    `• 3 open names from Groww right now: ${top.map((t) => t.name).join(", ")}`,
-    `• Not advice — size small, verify on Groww before applying`,
+    `• Top names researched: ${top.map((t) => t.name).join(", ")}`,
+    `• Not advice — size small; verify on Groww`,
     ``,
-    `Sources: Groww IPO dashboard (groww.in/ipo) + Yahoo + Google News` +
+    `Sources: Groww IPO list + Groww IPO company pages + Yahoo + Google News` +
       (jev.model ? ` + TypeSafe Jev` : "") +
       `.`,
-    `Note: Groww MCP account tools are for portfolio/F&O; IPO open lists use Groww's public IPO page.`,
   ];
 
   return { ok: true, reply: lines.join("\n"), mode: "local_pack" };
