@@ -29,7 +29,7 @@ export const chatHtml = `<!doctype html>
 const who=document.getElementById("who"); const form=document.getElementById("ask"); const out=document.getElementById("out");
 (async()=>{const res=await fetch("/api/me"); const body=await res.json();
 if(!body.authenticated){who.textContent="No active invite session. Redeem a one-time code first."; form.hidden=true;return;}
-who.textContent=body.ultronWired?\`Signed in as \${body.email}. Ultron backend is connected.\`:\`Signed in as \${body.email}. Invite gate is live; Ultron hosted backend still needs wiring by the owner.\`;})();
+who.textContent=body.ultronWired?\`Signed in as \${body.email}. Ultron Ask is live\${body.localAsk&&!body.remoteAsk?" (local decision pack)":""}.\`:\`Signed in as \${body.email}. Invite gate is live; Ultron Ask still needs wiring by the owner.\`;})();
 form.addEventListener("submit",async(e)=>{e.preventDefault();out.hidden=false;out.textContent="Thinking…";
 const data=Object.fromEntries(new FormData(form).entries());
 const res=await fetch("/api/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});

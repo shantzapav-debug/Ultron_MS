@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import express, {
   type NextFunction,
   type Request,
@@ -16,6 +18,33 @@ import {
 import { sql } from "./lib/db.js";
 import { adminHtml, chatHtml, indexHtml, stylesCss } from "./lib/pages.js";
 import { allowRequest } from "./lib/rate-limit.js";
+import { localUltronEnabled, runLocalUltronAsk } from "./lib/ultron-local.js";
+
+/** Load KEY=VALUE from local .env without overriding existing env. */
+function loadLocalEnv(cwd = process.cwd()): void {
+  const file = path.join(cwd, ".env");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] == null || process.env[key] === "") {
+      process.env[key] = value;
+    }
+  }
+}
+
+loadLocalEnv();
+
 
 type SessionRow = {
   id: string;
@@ -62,15 +91,31 @@ function readCookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+function remoteUltronWired(): boolean {
+  return Boolean(
+    process.env.ULTRON_BASE_URL?.trim() &&
+      process.env.ULTRON_ALIAS_TOKEN?.trim(),
+  );
+}
+
 function setupFlags() {
+  const localAsk = localUltronEnabled();
   return {
-    ultronWired: Boolean(
-      process.env.ULTRON_BASE_URL?.trim() &&
-        process.env.ULTRON_ALIAS_TOKEN?.trim(),
-    ),
+    ultronWired: remoteUltronWired() || localAsk,
+    localAsk,
+    remoteAsk: remoteUltronWired(),
     adminConfigured: adminSecretConfigured(),
     sessionsConfigured: Boolean(sessionSecretOrNull()),
   };
+}
+
+function cookieSecure(req: Request): boolean {
+  if (process.env.NODE_ENV === "production") return true;
+  const xf = req.headers["x-forwarded-proto"];
+  if (typeof xf === "string" && xf.split(",")[0]?.trim() === "https") {
+    return true;
+  }
+  return false;
 }
 
 async function requireSession(
@@ -184,6 +229,9 @@ async function askUltron(message: string, email: string) {
   const base = process.env.ULTRON_BASE_URL?.trim().replace(/\/$/, "") ?? "";
   const token = process.env.ULTRON_ALIAS_TOKEN?.trim() ?? "";
   if (!base || !token) {
+    if (localUltronEnabled()) {
+      return runLocalUltronAsk(message);
+    }
     return {
       ok: true,
       reply:
@@ -368,7 +416,7 @@ app.post("/api/redeem", async (req, res) => {
     res.status(503).json({ error: "sessions_not_configured" });
     return;
   }
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = cookieSecure(req) ? "; Secure" : "";
   res.setHeader(
     "set-cookie",
     `ultron_invite=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=2592000`,
