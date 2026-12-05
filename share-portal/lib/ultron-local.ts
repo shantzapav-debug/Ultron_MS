@@ -797,36 +797,28 @@ async function buildOpenIpoReply(message: string): Promise<{
   top.forEach((ipo, idx) => {
     const r = researches[idx]!;
     const headlines = newsBatches[idx] ?? [];
+    const about = r.about ? r.about.replace(/\s+/g, " ").slice(0, 320) : null;
     const block = [
-      `### ${idx + 1}. ${ipo.name} (${ipo.board} · ${ipo.status})`,
-      `• Price band: ${ipo.priceBand}` +
-        (r.issueSizeCr != null
-          ? ` · Issue size ~₹${r.issueSizeCr.toFixed(0)} Cr`
+      `### ${idx + 1}. ${ipo.name}`,
+      `• **Board:** ${ipo.board} · **Status:** ${ipo.status.replace("_", " ")}`,
+      r.sector ? `• **Sector:** ${r.sector}` : null,
+      `• **Price band:** ${ipo.priceBand}` +
+        (r.issueSizeCr != null && r.issueSizeCr > 0
+          ? ` · **Issue size:** ~₹${r.issueSizeCr.toFixed(0)} Cr`
           : ""),
-      `• Bidding: ${ipo.openDate} → ${ipo.closeDate}`,
-      `• Subscription: ${ipo.subscription != null ? `${Number(ipo.subscription.toFixed(2))}x overall` : "n/a"}` +
+      `• **Bidding:** ${ipo.openDate} → ${ipo.closeDate}`,
+      `• **Subscription:** ${ipo.subscription != null ? `${Number(ipo.subscription.toFixed(2))}x` : "n/a"}` +
         (r.subscriptionBreakup.length
-          ? ` (${r.subscriptionBreakup.join("; ")})`
+          ? ` — ${r.subscriptionBreakup.slice(0, 3).join(", ")}`
           : ""),
-      r.sector ? `• Sector: ${r.sector}` : null,
-      r.about ? `• Business: ${r.about}` : `• Business: thin Groww about-text`,
-      r.financials.length
-        ? `• Financials: ${r.financials.join(" | ")}`
-        : null,
-      r.peers.length ? `• Peers (Groww): ${r.peers.join(", ")}` : null,
-      r.pros.length
-        ? `• Pros: ${r.pros.map((p) => p.slice(0, 160)).join(" / ")}`
-        : null,
-      r.cons.length
-        ? `• Cons / risks: ${r.cons.map((c) => c.slice(0, 160)).join(" / ")}`
-        : null,
-      headlines.length
-        ? `• News: ${headlines
-            .slice(0, 3)
-            .map((h) => h.title)
-            .join(" | ")}`
-        : `• News: thin set`,
-      `• Apply / docs: ${ipo.growwUrl}`,
+      about ? `• **Business:** ${about}${r.about && r.about.length > 320 ? "…" : ""}` : null,
+      r.financials[0] ? `• **Financials:** ${r.financials.slice(0, 3).join(" · ")}` : null,
+      r.peers.length ? `• **Peers:** ${r.peers.slice(0, 4).join(", ")}` : null,
+      r.pros[0] ? `• **Why it can work:** ${r.pros[0].replace(/\s+/g, " ").slice(0, 180)}…` : null,
+      r.cons[0] ? `• **Key risks:** ${r.cons[0].replace(/\s+/g, " ").slice(0, 180)}…` : null,
+      headlines[0] ? `• **News:** ${headlines[0].title}` : null,
+      headlines[1] ? `• ${headlines[1].title}` : null,
+      `• **Apply on Groww:** [${ipo.name} IPO](${ipo.growwUrl})`,
     ].filter(Boolean) as string[];
     researchBlocks.push(block.join("\n"));
     evidenceParts.push(
@@ -851,13 +843,13 @@ async function buildOpenIpoReply(message: string): Promise<{
         : 50;
 
   const lines: string[] = [
-    `Ultron_MS · IPO shortlist + market research (Groww)`,
+    `Ultron_MS · IPO shortlist + market research`,
     ``,
     `Asked: ${message.trim()}`,
-    `Nifty spot: ${nifty.price ?? "n/a"} | 3mo ${fmtPct(nifty.returnPct)}`,
-    `Open now: ${live.length} · Also tracked upcoming/pre-apply: ${groww.upcoming.length}`,
+    `Nifty spot: ${nifty.price ?? "n/a"} · 3mo ${fmtPct(nifty.returnPct)}`,
+    `Open now: ${live.length} · Upcoming/pre-apply tracked: ${groww.upcoming.length}`,
     ``,
-    `## Shortlist (with research)`,
+    `## Shortlist`,
     ...researchBlocks,
     ``,
     `## Also on the tape`,
@@ -866,36 +858,37 @@ async function buildOpenIpoReply(message: string): Promise<{
       .slice(0, 8)
       .map(
         (i) =>
-          `• ${i.name} (${i.board}/${i.status}) ${i.priceBand} · opens ${i.openDate} · closes ${i.closeDate} · sub ${i.subscription != null ? `${Number(i.subscription.toFixed(2))}x` : "n/a"}`,
+          `• **${i.name}** (${i.board}) · ${i.priceBand} · ${i.openDate}→${i.closeDate} · sub ${i.subscription != null ? `${Number(i.subscription.toFixed(2))}x` : "n/a"}`,
       ),
     ``,
-    `## How Ultron ranked`,
-    `• Groww open list first; Mainboard preferred over SME`,
-    `• Then subscription as soft demand only`,
-    `• Market research from Groww company page (about / pros / cons / financials / peers) + news`,
+    `## Ranking method`,
+    `• Groww open/upcoming list · prefer Mainboard · subscription as soft demand only`,
+    `• Research from Groww company pages + news headlines`,
     ``,
     `## Jev Score`,
-    jev.error && !jev.composite0to100
-      ? `• Unavailable (${jev.error})`
-      : `• Composite: ${jev.composite0to100 ?? "n/a"} / 100` +
-        `\n• Action: ${jev.action ?? "n/a"}` +
-        (jev.confidence != null
-          ? `\n• Confidence: ${(jev.confidence * 100).toFixed(0)}%`
-          : "") +
-        (jev.evidenceEnough != null
-          ? `\n• Evidence-enough: ${jev.evidenceEnough.toFixed(2)}`
-          : ""),
+    ...(jev.error && !jev.composite0to100
+      ? [`• Unavailable (${jev.error})`]
+      : [
+          `• **Composite:** ${jev.composite0to100 ?? "n/a"} / 100`,
+          `• **Action:** ${jev.action ?? "n/a"}`,
+          jev.confidence != null
+            ? `• **Confidence:** ${(jev.confidence * 100).toFixed(0)}%`
+            : null,
+          jev.evidenceEnough != null
+            ? `• **Evidence-enough:** ${jev.evidenceEnough.toFixed(2)}`
+            : null,
+        ].filter(Boolean) as string[]),
     ``,
     `## Decision frame`,
-    `• Frame: ${frame}`,
-    `• Ultron confidence: ${confidence}/100`,
-    `• Still read RHP before UPI approve; last-day subscription can jump`,
+    `• **Frame:** ${frame}`,
+    `• **Ultron confidence:** ${confidence}/100`,
+    `• Read RHP before UPI approve · last-day subscription can jump`,
     ``,
-    `## Layman blurb`,
-    `• Top names researched: ${top.map((t) => t.name).join(", ")}`,
-    `• Not advice — size small; verify on Groww`,
+    `## Layman takeaway`,
+    `• Researched names: **${top.map((t) => t.name).join(", ")}**`,
+    `• Not advice — size small and verify on Groww before applying`,
     ``,
-    `Sources: Groww IPO list + Groww IPO company pages + Yahoo + Google News` +
+    `Sources: Groww IPO + company pages + Yahoo + Google News` +
       (jev.model ? ` + TypeSafe Jev` : "") +
       `.`,
   ];
