@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import express, {
   type NextFunction,
   type Request,
@@ -16,6 +18,33 @@ import {
 import { sql } from "./lib/db.js";
 import { adminHtml, chatHtml, indexHtml, stylesCss } from "./lib/pages.js";
 import { allowRequest } from "./lib/rate-limit.js";
+import { localUltronEnabled, runLocalUltronAsk } from "./lib/ultron-local.js";
+
+/** Load KEY=VALUE from local .env without overriding existing env. */
+function loadLocalEnv(cwd = process.cwd()): void {
+  const file = path.join(cwd, ".env");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] == null || process.env[key] === "") {
+      process.env[key] = value;
+    }
+  }
+}
+
+loadLocalEnv();
+
 
 type SessionRow = {
   id: string;
@@ -27,6 +56,7 @@ type SessionRow = {
 type InviteRow = {
   id: string;
   redeemed_at: string | null;
+  redeemed_email?: string | null;
   expires_at: string | null;
 };
 
@@ -62,15 +92,31 @@ function readCookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+function remoteUltronWired(): boolean {
+  return Boolean(
+    process.env.ULTRON_BASE_URL?.trim() &&
+      process.env.ULTRON_ALIAS_TOKEN?.trim(),
+  );
+}
+
 function setupFlags() {
+  const localAsk = localUltronEnabled();
   return {
-    ultronWired: Boolean(
-      process.env.ULTRON_BASE_URL?.trim() &&
-        process.env.ULTRON_ALIAS_TOKEN?.trim(),
-    ),
+    ultronWired: remoteUltronWired() || localAsk,
+    localAsk,
+    remoteAsk: remoteUltronWired(),
     adminConfigured: adminSecretConfigured(),
     sessionsConfigured: Boolean(sessionSecretOrNull()),
   };
+}
+
+function cookieSecure(req: Request): boolean {
+  if (process.env.NODE_ENV === "production") return true;
+  const xf = req.headers["x-forwarded-proto"];
+  if (typeof xf === "string" && xf.split(",")[0]?.trim() === "https") {
+    return true;
+  }
+  return false;
 }
 
 async function requireSession(
@@ -96,10 +142,97 @@ function adminFrom(req: Request, body: Record<string, unknown>): string {
   return typeof header === "string" ? header : "";
 }
 
+function ultronAuthHeaders(token: string): Record<string, string> {
+  return {
+    "content-type": "application/json",
+    Authorization: `Bearer ${token}`,
+    "X-Agent-Alias-Token": token,
+  };
+}
+
+function extractAssistantText(events: unknown[]): string | null {
+  const chunks: string[] = [];
+  for (const raw of events) {
+    if (!raw || typeof raw !== "object") continue;
+    const ev = raw as Record<string, unknown>;
+    const type = typeof ev.type === "string" ? ev.type : "";
+    if (
+      type === "assistant" ||
+      type === "message.completed" ||
+      type === "turn.completed" ||
+      type === "agent.assistant"
+    ) {
+      const text =
+        (typeof ev.text === "string" && ev.text) ||
+        (typeof ev.message === "string" && ev.message) ||
+        (typeof (ev.data as { text?: string } | undefined)?.text === "string"
+          ? (ev.data as { text: string }).text
+          : null);
+      if (text?.trim()) chunks.push(text.trim());
+    }
+    if (type === "turn.completed" || type === "session.idle") {
+      break;
+    }
+  }
+  if (chunks.length) return chunks[chunks.length - 1] ?? null;
+  return null;
+}
+
+async function waitForUltronReply(
+  base: string,
+  token: string,
+  sessionId: string,
+  timeoutMs = 120_000,
+): Promise<string | null> {
+  const started = Date.now();
+  let startIndex = 0;
+  const collected: unknown[] = [];
+  while (Date.now() - started < timeoutMs) {
+    const res = await fetch(
+      `${base}/v1/session/${encodeURIComponent(sessionId)}/events?format=json&startIndex=${startIndex}`,
+      { headers: ultronAuthHeaders(token) },
+    );
+    if (!res.ok) {
+      await new Promise((r) => setTimeout(r, 1500));
+      continue;
+    }
+    const body = (await res.json()) as {
+      events?: unknown[];
+      nextIndex?: number;
+    };
+    const events = Array.isArray(body.events) ? body.events : [];
+    if (events.length) {
+      collected.push(...events);
+      startIndex =
+        typeof body.nextIndex === "number"
+          ? body.nextIndex
+          : startIndex + events.length;
+      const done = events.some((e) => {
+        const t =
+          e && typeof e === "object" && "type" in e
+            ? String((e as { type?: string }).type)
+            : "";
+        return (
+          t === "turn.completed" ||
+          t === "turn.failed" ||
+          t === "session.idle"
+        );
+      });
+      if (done) break;
+    } else {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  return extractAssistantText(collected);
+}
+
 async function askUltron(message: string, email: string) {
   const base = process.env.ULTRON_BASE_URL?.trim().replace(/\/$/, "") ?? "";
   const token = process.env.ULTRON_ALIAS_TOKEN?.trim() ?? "";
   if (!base || !token) {
+    if (localUltronEnabled()) {
+      return runLocalUltronAsk(message);
+    }
     return {
       ok: true,
       reply:
@@ -108,10 +241,7 @@ async function askUltron(message: string, email: string) {
   }
   const res = await fetch(`${base}/v1/session`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-Agent-Alias-Token": token,
-    },
+    headers: ultronAuthHeaders(token),
     body: JSON.stringify({
       message,
       purpose: "chat",
@@ -131,12 +261,18 @@ async function askUltron(message: string, email: string) {
       reply?: string;
       finalText?: string;
     };
+    let reply =
+      parsed.reply ||
+      parsed.finalText ||
+      null;
+    if (!reply && parsed.sessionId) {
+      reply = await waitForUltronReply(base, token, parsed.sessionId);
+    }
     const out: { ok: boolean; reply: string; sessionId?: string } = {
       ok: true,
       reply:
-        parsed.reply ||
-        parsed.finalText ||
-        "Session started. Check back shortly for the full reply.",
+        reply ||
+        "Session started. Ultron is still thinking — refresh or ask again shortly.",
     };
     if (parsed.sessionId) out.sessionId = parsed.sessionId;
     return out;
@@ -238,7 +374,7 @@ app.post("/api/redeem", async (req, res) => {
     return;
   }
   const rows = await sql<InviteRow>(
-    `select id, redeemed_at, expires_at from invites where code_hash = $1 limit 1`,
+    `select id, redeemed_at, redeemed_email, expires_at from invites where code_hash = $1 limit 1`,
     [hashInviteCode(code)],
   );
   const invite = rows[0];
@@ -250,38 +386,50 @@ app.post("/api/redeem", async (req, res) => {
     res.status(410).json({ error: "code_expired" });
     return;
   }
+
+  let inviteId = invite.id;
+  let resumed = false;
+
   if (invite.redeemed_at) {
-    res.status(409).json({
-      error: "code_already_used",
-      hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
-    });
-    return;
+    const bound = (invite.redeemed_email ?? "").trim().toLowerCase();
+    // Same person + same code can resume after cookie/DB restart; others cannot reshare.
+    if (!bound || bound !== email) {
+      res.status(409).json({
+        error: "code_already_used",
+        hint: "This invite was already redeemed by someone else. Ask the owner for a new one-time code.",
+      });
+      return;
+    }
+    resumed = true;
+  } else {
+    const updated = await sql<InviteRow>(
+      `update invites
+       set redeemed_at = now(), redeemed_email = $2, redeemed_by_ip = $3
+       where id = $1 and redeemed_at is null
+       returning id, redeemed_at, redeemed_email, expires_at`,
+      [invite.id, email, clientIp(req)],
+    );
+    if (!updated[0]) {
+      res.status(409).json({
+        error: "code_already_used",
+        hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
+      });
+      return;
+    }
+    inviteId = updated[0].id;
   }
-  const updated = await sql<InviteRow>(
-    `update invites
-     set redeemed_at = now(), redeemed_email = $2, redeemed_by_ip = $3
-     where id = $1 and redeemed_at is null
-     returning id, redeemed_at, expires_at`,
-    [invite.id, email, clientIp(req)],
-  );
-  if (!updated[0]) {
-    res.status(409).json({
-      error: "code_already_used",
-      hint: "This invite was already redeemed. Ask the owner for a new one-time code.",
-    });
-    return;
-  }
+
   const sessionId = newId("ses");
   await sql(
     `insert into sessions (id, invite_id, email) values ($1, $2, $3)`,
-    [sessionId, invite.id, email],
+    [sessionId, inviteId, email],
   );
   const token = signSession(sessionId);
   if (!token) {
     res.status(503).json({ error: "sessions_not_configured" });
     return;
   }
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = cookieSecure(req) ? "; Secure" : "";
   res.setHeader(
     "set-cookie",
     `ultron_invite=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=2592000`,
@@ -289,8 +437,10 @@ app.post("/api/redeem", async (req, res) => {
   res.json({
     ok: true,
     email,
-    message:
-      "Invite redeemed. This code cannot be used again. You are signed in on this browser only.",
+    resumed,
+    message: resumed
+      ? "Welcome back. Same invite + email restored your session — no new code needed."
+      : "Invite redeemed. Others cannot reuse this code. Keep this browser signed in, or redeem again later with the same email + code.",
   });
 });
 

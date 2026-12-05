@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -23,7 +23,12 @@ export async function sql<T = Record<string, unknown>>(
 }
 
 async function startLocal(): Promise<PGlite> {
-  const db = new PGlite();
+  // Persist invites/sessions across process restarts (in-memory PGlite wiped them).
+  const dataDir =
+    process.env.PGLITE_DATA_DIR?.trim() ||
+    join(process.cwd(), "data", "pglite");
+  await mkdir(dataDir, { recursive: true });
+  const db = new PGlite(dataDir);
   const dir = join(process.cwd(), "migrations");
   const files = (await readdir(dir).catch(() => []))
     .filter((f) => f.endsWith(".sql"))

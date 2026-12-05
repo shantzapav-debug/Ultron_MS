@@ -10,7 +10,7 @@ description: Use when the owner enters a company name (India or global, e.g. Nvi
 2. If a broker MCP is connected and they ask about holdings/buy on that broker, check it. If not connected, skip quietly and stay on public research — still give the full diligence answer.
 3. Call `search-market-news` or rely on research-company news for competition and plans.
 4. Optionally delegate to `news-desk` / `price-desk` for depth.
-5. Reply as:
+5. For a buy/watch/skip ask, call `jev-score` (`kind: "stock"`) with assembled evidence, then reply as:
 
 ### What it is
 - Business in one short paragraph
@@ -26,7 +26,7 @@ description: Use when the owner enters a company name (India or global, e.g. Nvi
 - Expansion, products, fundraising, regulation — cite headlines/sources
 
 ### Decision framing
-- Buy / watch / skip frames + main risks + what would change your mind
+- Buy / watch / skip frames + **Jev composite** + main risks + what would change your mind
 
 ## Rules
 

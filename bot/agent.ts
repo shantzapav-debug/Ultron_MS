@@ -21,8 +21,16 @@ export default defineAgent({
       "www.nseindia.com",
       "nseindia.com",
       "smtp.gmail.com",
+      "api.typesafe.ai",
     ],
-    secretNames: ["SMTP_USER", "SMTP_PASS", "EMAIL_TO", "EMAIL_FROM"],
+    secretNames: [
+      "SMTP_USER",
+      "SMTP_PASS",
+      "EMAIL_TO",
+      "EMAIL_FROM",
+      "TYPESAFE_API_KEY",
+    ],
   },
 });
+
 
