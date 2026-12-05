@@ -418,11 +418,22 @@ export async function fetchGrowwIpoResearch(
       .map((p) => p.companyName || p.symbol || "")
       .filter(Boolean)
       .slice(0, 5);
+    const shortCat = (name: string | undefined) => {
+      const n = (name ?? "").toLowerCase();
+      if (n.includes("qualified") || n === "qib") return "QIB";
+      if (n.includes("non-institutional") || n === "nii" || n.includes("hni"))
+        return "NII";
+      if (n.includes("retail") || n === "rii") return "Retail";
+      if (n.includes("employee")) return "Emp";
+      if (n.includes("anchor")) return "Anchor";
+      if (n.includes("total")) return "Total";
+      return name ?? "Cat";
+    };
     const subscriptionBreakup = (d.subscriptionRates ?? [])
       .filter((s) => typeof s.subscriptionRate === "number")
       .map(
         (s) =>
-          `${s.categoryName ?? "Cat"}: ${Number(s.subscriptionRate!.toFixed(2))}x`,
+          `${shortCat(s.categoryName)} ${Number(s.subscriptionRate!.toFixed(2))}x`,
       );
     const issueSizeCr =
       typeof d.issueSize === "number"
@@ -797,28 +808,39 @@ async function buildOpenIpoReply(message: string): Promise<{
   top.forEach((ipo, idx) => {
     const r = researches[idx]!;
     const headlines = newsBatches[idx] ?? [];
-    const about = r.about ? r.about.replace(/\s+/g, " ").slice(0, 320) : null;
+    const about = r.about ? r.about.replace(/\s+/g, " ").slice(0, 280) : null;
+    const finLines = r.financials.slice(0, 3).map((f) => {
+      const compact = f
+        .replace(/ \(₹ Cr, Groww\)/g, "")
+        .replace(/(\d{4})=(-?\d+(?:\.\d+)?)/g, "$1 ₹$2 Cr");
+      return `• **${compact.split(":")[0]}:** ${compact.includes(":") ? compact.slice(compact.indexOf(":") + 1).trim() : compact}`;
+    });
     const block = [
       `### ${idx + 1}. ${ipo.name}`,
-      `• **Board:** ${ipo.board} · **Status:** ${ipo.status.replace("_", " ")}`,
-      r.sector ? `• **Sector:** ${r.sector}` : null,
-      `• **Price band:** ${ipo.priceBand}` +
+      `• **${ipo.board}** · ${ipo.status.replace("_", " ")}${r.sector ? ` · ${r.sector}` : ""}`,
+      `• **Price:** ${ipo.priceBand}` +
         (r.issueSizeCr != null && r.issueSizeCr > 0
-          ? ` · **Issue size:** ~₹${r.issueSizeCr.toFixed(0)} Cr`
+          ? ` · **Size:** ~₹${r.issueSizeCr.toFixed(0)} Cr`
           : ""),
       `• **Bidding:** ${ipo.openDate} → ${ipo.closeDate}`,
       `• **Subscription:** ${ipo.subscription != null ? `${Number(ipo.subscription.toFixed(2))}x` : "n/a"}` +
         (r.subscriptionBreakup.length
-          ? ` — ${r.subscriptionBreakup.slice(0, 3).join(", ")}`
+          ? ` (${r.subscriptionBreakup
+              .filter((x) => !/^Total\b/i.test(x))
+              .slice(0, 4)
+              .join(" · ")})`
           : ""),
-      about ? `• **Business:** ${about}${r.about && r.about.length > 320 ? "…" : ""}` : null,
-      r.financials[0] ? `• **Financials:** ${r.financials.slice(0, 3).join(" · ")}` : null,
+      about ? `• **Business:** ${about}${r.about && r.about.length > 280 ? "…" : ""}` : null,
+      ...finLines,
       r.peers.length ? `• **Peers:** ${r.peers.slice(0, 4).join(", ")}` : null,
-      r.pros[0] ? `• **Why it can work:** ${r.pros[0].replace(/\s+/g, " ").slice(0, 180)}…` : null,
-      r.cons[0] ? `• **Key risks:** ${r.cons[0].replace(/\s+/g, " ").slice(0, 180)}…` : null,
+      r.pros[0]
+        ? `• **Why it can work:** ${r.pros[0].replace(/\s+/g, " ").slice(0, 160)}…`
+        : null,
+      r.cons[0]
+        ? `• **Key risks:** ${r.cons[0].replace(/\s+/g, " ").slice(0, 160)}…`
+        : null,
       headlines[0] ? `• **News:** ${headlines[0].title}` : null,
-      headlines[1] ? `• ${headlines[1].title}` : null,
-      `• **Apply on Groww:** [${ipo.name} IPO](${ipo.growwUrl})`,
+      `• **Apply:** [${ipo.name} on Groww](${ipo.growwUrl})`,
     ].filter(Boolean) as string[];
     researchBlocks.push(block.join("\n"));
     evidenceParts.push(

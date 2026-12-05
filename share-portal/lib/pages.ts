@@ -35,11 +35,17 @@ function esc(s){
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 function inline(s){
-  return esc(s)
-    .replace(/\\[([^\\]]+)\\]\\((https?:[^)\\s]+)\\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/(https?:\\/\\/[^\\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')
-    .replace(/\\*\\*([^*]+)\\*\\*/g,"<strong>$1</strong>")
-    .replace(/\\*([^*]+)\\*/g,"<em>$1</em>");
+  const held=[];
+  let t=esc(s).replace(/\\[([^\\]]+)\\]\\((https?:[^)\\s]+)\\)/g,(_,label,url)=>{
+    held.push('<a href="'+url+'" target="_blank" rel="noopener">'+label+"</a>");
+    return "\\0L"+(held.length-1)+"\\0";
+  });
+  t=t.replace(/(https?:\\/\\/[^\\s<"']+)/g,(url)=>{
+    held.push('<a href="'+url+'" target="_blank" rel="noopener">'+url+"</a>");
+    return "\\0L"+(held.length-1)+"\\0";
+  });
+  t=t.replace(/\\*\\*([^*]+)\\*\\*/g,"<strong>$1</strong>").replace(/\\*([^*]+)\\*/g,"<em>$1</em>");
+  return t.replace(/\\0L(\\d+)\\0/g,(_,i)=>held[Number(i)]);
 }
 function renderReply(text){
   const lines=String(text||"").split(/\\n/);
@@ -187,20 +193,30 @@ button.secondary { background: transparent; color: var(--ink); border: 1px solid
 .report h2.report-title { font-size: 1.35rem; border-top: 0; }
 .report p { margin: 0.45rem 0; line-height: 1.55; color: #d7e3da; font-size: 0.95rem; }
 .report .meta-line { color: var(--muted); font-size: 0.88rem; margin: 0.25rem 0; }
-.report ul { margin: 0.35rem 0 0.7rem; padding-left: 1.1rem; color: #d7e3da; }
-.report li { margin: 0.28rem 0; line-height: 1.45; }
+.report ul { margin: 0.35rem 0 0.7rem; padding-left: 1.05rem; color: #d7e3da; list-style: none; }
+.report li {
+  margin: 0.34rem 0; line-height: 1.5; position: relative; padding-left: 0.85rem;
+}
+.report li::before {
+  content: ""; position: absolute; left: 0; top: 0.62em; width: 5px; height: 5px;
+  border-radius: 50%; background: var(--accent); opacity: 0.75;
+}
+.report li strong { color: #f0e6c8; font-weight: 650; }
 .report a { color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(208,179,106,0.35); }
 .report a:hover { border-bottom-color: var(--accent); }
 .ipo-card {
-  margin: 0.85rem 0 1rem; padding: 1rem 1.05rem; border-radius: 14px;
+  margin: 0.95rem 0 1.1rem; padding: 1.05rem 1.1rem 1.1rem; border-radius: 14px;
   border: 1px solid var(--line); background: var(--card);
   background-image: linear-gradient(135deg, var(--accent-dim), transparent 42%);
+  transition: border-color 160ms ease, transform 160ms ease;
 }
+.ipo-card:hover { border-color: rgba(208,179,106,0.45); transform: translateY(-1px); }
 .ipo-card h3 {
-  font-family: var(--font-display); font-weight: 500; font-size: 1.15rem; margin: 0 0 0.65rem; color: #f7efd8;
+  font-family: var(--font-display); font-weight: 500; font-size: 1.18rem; margin: 0 0 0.7rem; color: #f7efd8;
+  letter-spacing: 0.01em;
 }
-.ipo-card ul { margin-top: 0.2rem; }
-.ipo-card li { color: #dbe7df; }
+.ipo-card ul { margin: 0.15rem 0 0; }
+.ipo-card li { color: #dbe7df; font-size: 0.92rem; }
 .foot { margin-top: 2rem; font-size: 0.85rem; }
 .foot a { color: var(--accent); }
 .status { color: var(--danger); }
